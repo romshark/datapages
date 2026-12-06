@@ -6,7 +6,7 @@ require (
 	github.com/Shopify/toxiproxy/v2 v2.13.0
 	github.com/a-h/templ v0.3.1118
 	github.com/andybalholm/brotli v1.3.0
-	github.com/charmbracelet/huh v1.0.0
+	github.com/charmbracelet/huh v1.0.1
 	github.com/fatih/color v1.19.0
 	github.com/klauspost/compress v1.20.5
 	github.com/mattn/go-isatty v0.0.24
