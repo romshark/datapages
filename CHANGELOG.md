@@ -13,6 +13,7 @@ Releases up to v0.10.0 have their notes on
 #### Runtime and modules
 
 - Require Go 1.27.5.
+- Require `github.com/romshark/morpheus` v0.9.0. Applications that use Morpheus move to it on upgrade. Its [changelog](https://github.com/romshark/morpheus/blob/v0.9.0/CHANGELOG.md) lists the breaking changes.
 
 ## [0.11.8] - 2026-11-26
 
