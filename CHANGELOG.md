@@ -15,6 +15,12 @@ Releases up to v0.10.0 have their notes on
 - Require Go 1.27.5.
 - Require `github.com/romshark/morpheus` v0.9.0. Applications that use Morpheus move to it on upgrade. Its [changelog](https://github.com/romshark/morpheus/blob/v0.9.0/CHANGELOG.md) lists the breaking changes.
 
+### Fixed
+
+#### Runtime and modules
+
+- Write the Datastar script last in `<head>`, after the output of `App.Head`, the page's `head` and the CSRF script. A `data-bind` on a Web Component that `App.Head` loads, such as the Morpheus `<neo-textinput>`, kept its signal empty when the script of the component had not defined the element before Datastar started. Actions then sent `""` for the bound field ([#50](https://github.com/romshark/datapages/issues/50)).
+
 ## [0.11.8] - 2026-11-26
 
 Upgrade Templier to fix `datapages watch`.

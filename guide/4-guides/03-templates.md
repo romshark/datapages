@@ -338,6 +338,8 @@ func (p PageProduct) PUTRating(
 
 The element builds its buttons in a shadow root, which a morph does not enter. The text that the template renders inside the element shows until the script runs, and the shadow root hides it afterwards. Give the element a stable `id`, which lets a morph match it. The element must not call routes or change the page outside itself. [example/webcomponents](../../example/webcomponents/) bundles 2 components with esbuild, which a custom watcher of `datapages watch` runs.
 
+Load the script of an element that `data-bind` binds in `App.Head` or the page's `head`, with `type="module"` or `defer`. These run before the Datastar script, which the server writes last in the [document head](01-pages.md#the-document-head). Datastar binds a custom element that is not defined yet through its `value` attribute and keeps that binding after the element is defined. A component library such as [Morpheus](https://romshark.github.io/morpheus/) belongs in `App.Head` for the same reason.
+
 ## Lint templates
 
 `datapages lint` checks the `.templ` files of the app package and of the packages of its module that the app package imports. `datapages gen` applies the same checks. They report:
