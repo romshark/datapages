@@ -25,10 +25,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Install Go 1.27.4
+      - name: Install Go
         uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version-file: go.mod
           check-latest: true
           cache-dependency-path: "**/go.sum"
 
@@ -89,6 +89,10 @@ jobs:
             name: "sqlitesessions"
           - path: "example/calculator"
             name: "calculator"
+            wails: true
+          - path: "example/desktop-multiwindow"
+            name: "desktop-multiwindow"
+            wails: true
           - path: "example/todolist"
             name: "todolist"
           - path: "example/offline-cache"
@@ -104,15 +108,15 @@ jobs:
         uses: actions/checkout@v7
       # The cache key hashes the module's go.sum, which needs the checkout.
       # A shared key would make the first job to finish save the cache for all.
-      - name: Install Go 1.27.4
+      - name: Install Go
         uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version-file: go.mod
           check-latest: true
           cache-dependency-path: ${{ matrix.project.path }}/go.sum
 
       - name: Install Wails system dependencies
-        if: matrix.project.name == 'calculator'
+        if: matrix.project.wails
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
@@ -191,10 +195,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
       # Shares the cache key of the root entry of test.
-      - name: Install Go 1.27.4
+      - name: Install Go
         uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version-file: go.mod
           check-latest: true
           cache-dependency-path: go.sum
 

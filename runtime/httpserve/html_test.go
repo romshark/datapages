@@ -60,13 +60,14 @@ func writeHTML(
 }
 
 // TestWriteHTML tests the order the document parts are written in: the head
-// prologue before the Datastar script, the shared head before the page head,
-// the CSRF script after both, and the body suffix inside a template element.
+// prologue first, the shared head before the page head, the CSRF script after
+// both, the Datastar script last, and the body suffix inside a template element.
 // The generated handlers rely on that order.
 func TestWriteHTML(t *testing.T) {
 	t.Parallel()
 
 	c := builtCore(t)
+	head, datastar := c.HTMLHead(), c.HTMLDatastarScript()
 
 	for name, tc := range map[string]struct {
 		doc  httpserve.HTMLDocument
@@ -74,16 +75,17 @@ func TestWriteHTML(t *testing.T) {
 	}{
 		"empty": {
 			httpserve.HTMLDocument{},
-			c.HTMLPrefix() + "</head><body></body></html>",
+			head + datastar + "</head><body></body></html>",
 		},
-		"prologue precedes datastar": {
+		"prologue goes first": {
 			httpserve.HTMLDocument{
 				WriteHeadPrologue: func(w io.Writer) error {
 					_, err := io.WriteString(w, "<script>p</script>")
 					return err
 				},
+				HeadGeneric: renderer{s: "<meta g>"},
 			},
-			c.HTMLHead() + "<script>p</script>" + c.HTMLDatastarScript() +
+			head + "<script>p</script><meta g>" + datastar +
 				"</head><body></body></html>",
 		},
 		"head and body": {
@@ -91,15 +93,15 @@ func TestWriteHTML(t *testing.T) {
 				Head: renderer{s: "<title>t</title>"},
 				Body: renderer{s: "<p>b</p>"},
 			},
-			c.HTMLPrefix() +
-				"<title>t</title></head><body><p>b</p></body></html>",
+			head + "<title>t</title>" + datastar +
+				"</head><body><p>b</p></body></html>",
 		},
 		"generic head goes first": {
 			httpserve.HTMLDocument{
 				HeadGeneric: renderer{s: "<meta g>"},
 				Head:        renderer{s: "<meta p>"},
 			},
-			c.HTMLPrefix() + "<meta g><meta p></head><body></body></html>",
+			head + "<meta g><meta p>" + datastar + "</head><body></body></html>",
 		},
 		"csrf follows the head": {
 			httpserve.HTMLDocument{
@@ -107,8 +109,7 @@ func TestWriteHTML(t *testing.T) {
 				SessionToken: "tok",
 				Head:         renderer{s: "<meta p>"},
 			},
-			c.HTMLPrefix() +
-				"<meta p><csrf tok ></head><body></body></html>",
+			head + "<meta p><csrf tok >" + datastar + "</head><body></body></html>",
 		},
 		"body attributes and suffix": {
 			httpserve.HTMLDocument{
@@ -119,7 +120,7 @@ func TestWriteHTML(t *testing.T) {
 					_, _ = io.WriteString(w, ` data-x`)
 				},
 			},
-			c.HTMLPrefix() +
+			head + datastar +
 				`</head><body class="x"><template data-x></template></body></html>`,
 		},
 	} {
@@ -128,6 +129,62 @@ func TestWriteHTML(t *testing.T) {
 			got, err := writeHTML(t, c, tc.doc)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// TestWriteHTMLDatastarLast tests that the Datastar script is the last tag of
+// the head, with and without a CSP nonce and document attributes. A Web
+// Component that the head of the app loads is then defined before Datastar
+// binds it, since module scripts run in document order.
+func TestWriteHTMLDatastarLast(t *testing.T) {
+	t.Parallel()
+
+	const (
+		component = `<script type="module" src="/wc.js"></script>`
+		datastar  = "\n\t\t" + `<script type="module" src="/ds.js"></script>`
+		nonced    = "\n\t\t" + `<script type="module" nonce="n" src="/ds.js"></script>`
+	)
+	nonce := func(*http.Request) string { return "n" }
+	attrs := datapages.DocumentAttrs{"lang": "en"}
+
+	for name, tc := range map[string]struct {
+		nonce   func(*http.Request) string
+		attrs   datapages.DocumentAttrs
+		wantEnd string
+	}{
+		"plain": {wantEnd: component + "<title>t</title><csrf tok >" + datastar},
+		"attrs": {
+			attrs:   attrs,
+			wantEnd: component + "<title>t</title><csrf tok >" + datastar,
+		},
+		"nonce": {
+			nonce:   nonce,
+			wantEnd: component + "<title>t</title><csrf tok n>" + nonced,
+		},
+		"attrs nonce": {
+			nonce:   nonce,
+			attrs:   attrs,
+			wantEnd: component + "<title>t</title><csrf tok n>" + nonced,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := mustCore(t, datapages.ServerConfig{
+				DatastarJS: "/ds.js", CSPNonce: tc.nonce,
+			}, "")
+			c.Build()
+
+			got, err := writeHTML(t, c, httpserve.HTMLDocument{
+				CSRF:          csrfScript{},
+				SessionToken:  "tok",
+				DocumentAttrs: tc.attrs,
+				HeadGeneric:   renderer{s: component},
+				Head:          renderer{s: "<title>t</title>"},
+			})
+			require.NoError(t, err)
+			require.Contains(t, got, tc.wantEnd+"</head>")
+			require.Equal(t, 1, strings.Count(got, "/ds.js"), got)
 		})
 	}
 }
@@ -571,7 +628,7 @@ func TestWriteHTMLCSPNonce(t *testing.T) {
 }
 
 // BenchmarkWriteHTML measures the document frame around a small body:
-// the prebuilt prefix, document attributes and a CSP nonce.
+// the prebuilt head, document attributes and a CSP nonce.
 func BenchmarkWriteHTML(b *testing.B) {
 	attrs := datapages.DocumentAttrs{
 		"lang": "en", "dir": "ltr", "class": "dark", "data-theme": "dark", "translate": "no",

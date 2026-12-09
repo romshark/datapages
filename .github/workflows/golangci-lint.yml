@@ -34,6 +34,10 @@ jobs:
             name: "example/sqlitesessions"
           - path: "example/calculator"
             name: "example/calculator"
+            wails: true
+          - path: "example/desktop-multiwindow"
+            name: "example/desktop-multiwindow"
+            wails: true
           - path: "example/todolist"
             name: "example/todolist"
           - path: "example/offline-cache"
@@ -47,14 +51,14 @@ jobs:
           - path: "example/realtime-charts"
             name: "example/realtime-charts"
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version-file: go.mod
           check-latest: true
           cache: false
-      - uses: actions/checkout@v7
       - name: Install Wails system dependencies
-        if: matrix.project.name == 'example/calculator'
+        if: matrix.project.wails
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev

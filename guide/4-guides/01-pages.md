@@ -271,7 +271,7 @@ func (p PageProduct) GET(
 
 ## The document head
 
-The server writes the shell of every document. Its `<head>` starts with `<meta charset="UTF-8"/>`, the build script and the Datastar script. The output of `App.Head` follows, then the `head` that the handler returns, then the CSRF script for a visitor with a session. `App.Head` takes `r *http.Request` and optionally the session, and runs for every document:
+The server writes the shell of every document. Its `<head>` starts with `<meta charset="UTF-8"/>` and the build script. The output of `App.Head` follows, then the `head` that the handler returns, then the CSRF script for a visitor with a session. The Datastar script comes last. The browser runs module and `defer` scripts in document order, so those of both heads run before Datastar, and a slow download delays it. Load scripts that don't need to run before Datastar, such as analytics, with `async`. `App.Head` takes `r *http.Request` and optionally the session, and runs for every document:
 
 ```go title="app/app.go"
 func (*App) Head(r *http.Request) datapages.Head {

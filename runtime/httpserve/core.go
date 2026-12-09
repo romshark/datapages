@@ -87,7 +87,6 @@ type Core struct {
 	assetsCache         *datapages.AssetsCacheConfig
 	crossOrigin         *http.CrossOriginProtection
 	datastarJSSrc       string
-	htmlPrefix          string
 	htmlHead            string
 	htmlDatastar        string
 	datastarJSSrcEsc    string
@@ -255,8 +254,6 @@ func (c *Core) Build() {
 	if c.datastarJSSrc == "" {
 		c.datastarJSSrc = DefaultDatastarJSSrc
 	}
-	// The 2 halves are kept apart as well: a page that must install a script
-	// of its own before Datastar loads writes them around it.
 	c.datastarJSSrcEsc = html.EscapeString(c.datastarJSSrc)
 	if c.buildID != "" {
 		c.htmlBuildMeta = `<meta name="` + buildMetaName + `" content="` +
@@ -266,7 +263,6 @@ func (c *Core) Build() {
 	head, _ := c.appendHTMLHead(nil, "", nil)
 	c.htmlHead = string(head)
 	c.htmlDatastar = string(c.appendDatastarScript(nil, ""))
-	c.htmlPrefix = c.htmlHead + c.htmlDatastar
 
 	if c.httpServer.ErrorLog == nil {
 		c.httpServer.ErrorLog = slog.NewLogLogger(c.logger.Handler(), slog.LevelError)
@@ -453,15 +449,13 @@ func (c *Core) ScriptTagOpen(r *http.Request) string {
 	return `<script nonce="` + nonce + `">`
 }
 
-// HTMLPrefix is the head of a page up to the Datastar script tag.
-func (c *Core) HTMLPrefix() string { return c.htmlPrefix }
-
-// HTMLHead is [Core.HTMLPrefix] up to, but excluding, the Datastar script tag.
-// A page that installs a script before Datastar loads writes this first.
+// HTMLHead is the start of a document without a CSP nonce or document
+// attributes, through the build script. [Core.WriteHTML] writes the content
+// of the head after it.
 func (c *Core) HTMLHead() string { return c.htmlHead }
 
-// HTMLDatastarScript is the Datastar script tag [Core.HTMLHead] stops short of.
-// Writing the 2 in order produces [Core.HTMLPrefix].
+// HTMLDatastarScript is the Datastar script tag without a CSP nonce.
+// [Core.WriteHTML] writes it last in the head.
 func (c *Core) HTMLDatastarScript() string { return c.htmlDatastar }
 
 // noStateInstanceLimit reports whether MaxConcurrentInstances disables the limit.

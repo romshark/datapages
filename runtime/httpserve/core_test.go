@@ -459,8 +459,8 @@ func TestSampledLoggerInterval(t *testing.T) {
 }
 
 // TestBuildDefaults tests what a core built from an empty config carries:
-// a logger, the bundled Datastar script in the HTML prefix, and no TLS,
-// metrics or assets until an option asks for them.
+// a logger, the bundled Datastar script, and no TLS, metrics or assets until
+// an option asks for them.
 func TestBuildDefaults(t *testing.T) {
 	t.Parallel()
 
@@ -468,17 +468,16 @@ func TestBuildDefaults(t *testing.T) {
 	c.Build()
 
 	require.NotNil(t, c.Logger())
-	require.Contains(t, c.HTMLPrefix(), httpserve.DefaultDatastarJSSrc)
-	require.True(t, strings.HasPrefix(c.HTMLPrefix(), "<!DOCTYPE html>"))
+	require.Contains(t, c.HTMLDatastarScript(), httpserve.DefaultDatastarJSSrc)
+	require.True(t, strings.HasPrefix(c.HTMLHead(), "<!DOCTYPE html>"))
 	require.False(t, c.TLSEnabled())
 	require.False(t, c.MetricsEnabled())
 	require.Nil(t, c.AssetsFS())
 }
 
 // TestDatastarJSOption tests that a custom script URL replaces the
-// bundled one in the HTML prefix, which is where every page picks it up.
+// bundled one in the Datastar script tag of every page.
 // The URL is HTML-escaped there: RFC 3986 allows & and ' in it.
-// The tag is HTMLDatastarScript, which WriteHTML writes after a head prologue.
 func TestDatastarJSOption(t *testing.T) {
 	t.Parallel()
 
@@ -493,7 +492,6 @@ func TestDatastarJSOption(t *testing.T) {
 			c := mustCore(t, datapages.ServerConfig{DatastarJS: tc.src}, "")
 			c.Build()
 
-			require.Equal(t, c.HTMLPrefix(), c.HTMLHead()+c.HTMLDatastarScript())
 			require.Contains(t, c.HTMLDatastarScript(), tc.want)
 		})
 	}

@@ -8,6 +8,73 @@ Releases up to v0.10.0 have their notes on
 
 ## [Unreleased]
 
+## [0.11.9] - 2026-12-09
+
+Fix `data-bind` on Web Components defined after Datastar starts.
+
+### Changed
+
+#### Runtime and modules
+
+- Require Go 1.27.5.
+- Require `github.com/romshark/morpheus` v0.9.0. Applications that use Morpheus move to it on upgrade. Its [changelog](https://github.com/romshark/morpheus/blob/v0.9.0/CHANGELOG.md) lists the breaking changes.
+
+### Fixed
+
+#### Runtime and modules
+
+- Write the Datastar script last in `<head>`, after the output of `App.Head`, the page's `head` and the CSRF script. A `data-bind` on a Web Component that `App.Head` loads, such as the Morpheus `<neo-textinput>`, kept its signal empty when the script of the component had not defined the element before Datastar started. Actions then sent `""` for the bound field ([#50](https://github.com/romshark/datapages/issues/50)).
+
+## [0.11.8] - 2026-11-26
+
+Upgrade Templier to fix `datapages watch`.
+
+### Fixed
+
+#### Runtime and modules
+
+- Upgrade Templier to v0.13.6, which fixes the proxy, file watching, custom watchers and shutdown of `datapages watch`. See its [changelog](https://github.com/romshark/templier/blob/v0.13.6/CHANGELOG.md#0136---2026-11-26).
+
+## [0.11.7] - 2026-11-24
+
+Make stateful actions wait for `StreamOpen`.
+
+### Fixed
+
+#### Generated code
+
+Run `datapages gen` to apply these.
+
+- Stop passing the zero value of `T` to an action that takes `datapages.State[T]` and arrives before `StreamOpen` of its tab's stream returns. The action now waits and receives what `StreamOpen` wrote, or `409 Conflict` with `Datapages-Retry: reconnect` if the stream fails to open. This affects pages with `StreamOpen` and per-tab state in v0.10.0 through v0.11.6 ([#49](https://github.com/romshark/datapages/issues/49)).
+
+## [0.11.6] - 2026-11-22
+
+Fix the Morpheus bundle of the `datapages watch` settings page.
+
+### Fixed
+
+#### Runtime and modules
+
+- Load the Morpheus v0.7.0 script and stylesheet on the Toxiproxy settings page of `datapages watch`. v0.11.5 loaded those of v0.6.1 with the markup of the v0.7.0 components.
+
+## [0.11.5] - 2026-11-22
+
+Stop logging errors for open streams at shutdown. Upgrade dependencies.
+
+### Changed
+
+#### Runtime and modules
+
+- Require `github.com/romshark/morpheus` v0.7.0. See its [changelog](https://github.com/romshark/morpheus/blob/v0.7.0/CHANGELOG.md).
+
+### Fixed
+
+#### Generated code
+
+Run `datapages gen` to apply these.
+
+- Stop logging `recovered panic` with a stack trace, `panic in <Page> stream` and `http: superfluous response.WriteHeader call` for every open stream when the server shuts down, as on every rebuild in `datapages watch`. This affects pages with an `OnXXX` handler or a `StreamOpen` or `StreamClose` hook in v0.11.0 through v0.11.4.
+
 ## [0.11.4] - 2026-11-18
 
 Upgrade dependencies.
@@ -321,7 +388,12 @@ Run `datapages gen` to apply these.
 - Prevent `natskv.SessionManager.SaveSession` from re-creating a session deleted by `CloseSession`, `CloseAllUserSessions` or `DeleteExpired`. A stale save could let a signed-out user or an attacker with a revoked cookie authenticate again. Applications using `SaveSession` are affected in v0.1.0 through v0.10.0. Upgrade to v0.10.1 and redeploy. There is no workaround.
 - End a user's private-event streams at the session's `ExpiresAt`. In v0.10.0, a client that opened a stream before expiry, including one using a stolen cookie, could keep reading afterward until the session was deleted. Applications setting a non-zero `NewSession.ExpiresAt` are affected. Upgrade to v0.10.1, run `datapages gen` and redeploy. Until then, call `DeleteExpired` frequently; the inmem and natskv stores end streams when they delete sessions.
 
-[Unreleased]: https://github.com/romshark/datapages/compare/v0.11.4...HEAD
+[Unreleased]: https://github.com/romshark/datapages/compare/v0.11.9...HEAD
+[0.11.9]: https://github.com/romshark/datapages/compare/v0.11.8...v0.11.9
+[0.11.8]: https://github.com/romshark/datapages/compare/v0.11.7...v0.11.8
+[0.11.7]: https://github.com/romshark/datapages/compare/v0.11.6...v0.11.7
+[0.11.6]: https://github.com/romshark/datapages/compare/v0.11.5...v0.11.6
+[0.11.5]: https://github.com/romshark/datapages/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/romshark/datapages/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/romshark/datapages/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/romshark/datapages/compare/v0.11.1...v0.11.2

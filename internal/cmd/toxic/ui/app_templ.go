@@ -22,7 +22,7 @@ import (
 )
 
 // head applies the saved color scheme and loads the Morpheus bundle.
-// Datapages writes the Datastar script before it.
+// Datapages writes the Datastar script after it.
 func head(info toxic.Info) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

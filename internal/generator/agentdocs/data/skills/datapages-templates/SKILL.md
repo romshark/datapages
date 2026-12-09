@@ -164,6 +164,7 @@ customElements.define("place-map", PlaceMap);
 - Add `data-ignore-morph` only when the script must build light DOM, for example for a library that does not work in a shadow root. A morph then skips the element and its attributes, when the old and the new element both carry `data-ignore-morph`. `data-attr` and `ExecuteScript` remain the ways down.
 - By default, an event that starts a request cancels the active request of the same element. Keep the default when only the latest event matters, such as a viewport. Add `action.WithRequestCancellation(action.RequestCancellationDisabled)` when every event must reach the server, such as an edit.
 - Bundle the scripts with esbuild into the assets directory and load them with `assets.Path`. A `custom-watchers` entry in `datapages.yaml` rebuilds them under `datapages watch`; see `datapages-server`. `datapages init --web-components typescript` scaffolds this setup. `example/webcomponents` and `example/docs` in the Datapages repository bundle their scripts this way.
+- Load component scripts in `App.Head` or the page's `head` with `type="module"` or `defer`. Datapages writes the Datastar script last in the head, so these run first and define their elements before Datastar starts. If an element is not defined yet, `data-bind` binds its `value` attribute instead of the property, and the signal doesn't change as the user types. Datastar waits for every module and `defer` script before it, so load other scripts, such as analytics, with `async`.
 
 ## Syntax
 
