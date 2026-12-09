@@ -1,6 +1,6 @@
 module datapagestest/fixture/err_action_document_no_body
 
-go 1.27.4
+go 1.27.5
 
 require github.com/romshark/datapages v0.11.4
 

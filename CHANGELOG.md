@@ -8,6 +8,12 @@ Releases up to v0.10.0 have their notes on
 
 ## [Unreleased]
 
+### Changed
+
+#### Runtime and modules
+
+- Require Go 1.27.5.
+
 ## [0.11.8] - 2026-11-26
 
 Upgrade Templier to fix `datapages watch`.

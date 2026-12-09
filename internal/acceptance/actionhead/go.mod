@@ -1,6 +1,6 @@
 module github.com/romshark/datapages/internal/acceptance/actionhead
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/romshark/datapages => ../../../
 

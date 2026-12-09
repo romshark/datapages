@@ -37,7 +37,7 @@ A process that runs as the same user and reads the memory of the app or the webv
 
 ## Requirements
 
-- Go 1.27.4 or later
+- Go 1.27.5 or later
 - A C compiler, for cgo
 - On Linux, GTK 4 and WebKitGTK 6.0, such as the Debian packages `libgtk-4-dev` and `libwebkitgtk-6.0-dev`
 
