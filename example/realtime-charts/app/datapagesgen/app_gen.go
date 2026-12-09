@@ -148,6 +148,10 @@ func (s *Server) recoverPanic(
 	if v == nil {
 		return
 	}
+	if v == http.ErrAbortHandler {
+		// net/http resets the connection without logging.
+		panic(v)
+	}
 	stack := debug.Stack()
 	s.Logger().Error("recovered panic",
 		slog.String("handler", handler),
@@ -425,12 +429,15 @@ type stateSlotStateCharts struct {
 }
 
 // allocateStateCharts reserves capacity and registers state before the stream opens.
+// It returns the slot locked, which makes an action that finds it wait
+// until the stream has initialized the state and unlocks it.
 // It returns nil at the instance limit. id must pass [wellFormedStateInstanceID].
 func (s *Server) allocateStateCharts(id string) *stateSlotStateCharts {
 	if !s.ReserveStateInstance() {
 		return nil
 	}
 	slot := &stateSlotStateCharts{state: new(dpapp.StateCharts)}
+	slot.mu.Lock()
 	s.stateInstancesStateCharts.Store(id, slot)
 	return slot
 }
@@ -444,13 +451,17 @@ func (s *Server) lookupStateCharts(id string) (*stateSlotStateCharts, bool) {
 // under the same id while an older stream closes.
 func (s *Server) releaseStateCharts(id string, slot *stateSlotStateCharts) {
 	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	slot.releaseLocked(s, id)
+}
+
+// releaseLocked is [Server.releaseStateCharts] for a caller that holds slot.mu.
+func (slot *stateSlotStateCharts) releaseLocked(s *Server, id string) {
 	if slot.dead {
-		slot.mu.Unlock()
 		return
 	}
 	slot.dead = true
 	slot.state = nil
-	slot.mu.Unlock()
 	s.stateInstancesStateCharts.CompareAndDelete(id, slot)
 	s.ReleaseStateInstance()
 }
@@ -935,6 +946,20 @@ func (s pageIndexHandlers) GETStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releaseStateCharts(instanceID, slot)
+	// Actions on this instance wait until StreamOpen returns. A stream that
+	// doesn't open drops the state first, and a waiting action answers 409.
+	slotLocked := true
+	unlockSlot := func(opened bool) {
+		if !slotLocked {
+			return
+		}
+		slotLocked = false
+		if !opened {
+			slot.releaseLocked(s.Server, instanceID)
+		}
+		slot.mu.Unlock()
+	}
+	defer unlockSlot(false)
 	stateID := stateRouteKey(instanceID)
 
 	p := dpapp.PageIndex{
@@ -948,9 +973,8 @@ func (s pageIndexHandlers) GETStream(w http.ResponseWriter, r *http.Request) {
 			streamID datapages.StreamID,
 			sse *dpsse.Stream,
 		) (err error) {
+			defer func() { unlockSlot(err == nil) }()
 			defer s.recoverPanicInto(&err, "PageIndex.StreamOpen")
-			slot.mu.Lock()
-			defer slot.mu.Unlock()
 			return p.StreamOpen(
 				r,
 				sse,
@@ -1160,6 +1184,20 @@ func (s pageMapHandlers) GETStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releaseStateCharts(instanceID, slot)
+	// Actions on this instance wait until StreamOpen returns. A stream that
+	// doesn't open drops the state first, and a waiting action answers 409.
+	slotLocked := true
+	unlockSlot := func(opened bool) {
+		if !slotLocked {
+			return
+		}
+		slotLocked = false
+		if !opened {
+			slot.releaseLocked(s.Server, instanceID)
+		}
+		slot.mu.Unlock()
+	}
+	defer unlockSlot(false)
 	stateID := stateRouteKey(instanceID)
 
 	p := dpapp.PageMap{
@@ -1173,9 +1211,8 @@ func (s pageMapHandlers) GETStream(w http.ResponseWriter, r *http.Request) {
 			streamID datapages.StreamID,
 			sse *dpsse.Stream,
 		) (err error) {
+			defer func() { unlockSlot(err == nil) }()
 			defer s.recoverPanicInto(&err, "PageMap.StreamOpen")
-			slot.mu.Lock()
-			defer slot.mu.Unlock()
 			return p.StreamOpen(
 				r,
 				sse,
@@ -1385,6 +1422,20 @@ func (s pagePortfolioHandlers) GETStream(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer s.releaseStateCharts(instanceID, slot)
+	// Actions on this instance wait until StreamOpen returns. A stream that
+	// doesn't open drops the state first, and a waiting action answers 409.
+	slotLocked := true
+	unlockSlot := func(opened bool) {
+		if !slotLocked {
+			return
+		}
+		slotLocked = false
+		if !opened {
+			slot.releaseLocked(s.Server, instanceID)
+		}
+		slot.mu.Unlock()
+	}
+	defer unlockSlot(false)
 	stateID := stateRouteKey(instanceID)
 
 	p := dpapp.PagePortfolio{
@@ -1398,9 +1449,8 @@ func (s pagePortfolioHandlers) GETStream(w http.ResponseWriter, r *http.Request)
 			streamID datapages.StreamID,
 			sse *dpsse.Stream,
 		) (err error) {
+			defer func() { unlockSlot(err == nil) }()
 			defer s.recoverPanicInto(&err, "PagePortfolio.StreamOpen")
-			slot.mu.Lock()
-			defer slot.mu.Unlock()
 			return p.StreamOpen(
 				r,
 				sse,
