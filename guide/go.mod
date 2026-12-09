@@ -6,7 +6,7 @@ tool github.com/romshark/docpages/cmd/docpages
 
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/romshark/docpages v0.4.0
+	github.com/romshark/docpages v0.4.1
 )
 
 require (
