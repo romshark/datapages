@@ -12,13 +12,23 @@
   --tp-divider: color-mix(in oklab, var(--page-fg) 20%, var(--page-bg));
   --tp-tint: color-mix(in oklab, var(--page-fg) 6%, var(--page-bg));
   --neo-button-border-color: var(--tp-control-border);
-  --neo-switch-track-off: var(--tp-control-border);
-  --neo-switch-thumb: var(--page-bg);
   --neo-popover-border-color: var(--tp-control-border);
 
   /* Route wildcards and {$}, at 4.5:1 against the page. */
   --tp-route-wild: oklch(0.5 0.08 235);
   --tp-route-end: oklch(0.5 0.08 310);
+}
+
+/* In forced-colors mode Morpheus sets system colors on the same selectors,
+   which this file would override. */
+@media (forced-colors: none) {
+  neo-switch {
+    background: var(--tp-control-border);
+  }
+
+  neo-switch::before {
+    background: var(--page-bg);
+  }
 }
 
 /* Replaces the near-white dark accent, the brightest color on pressed and on controls.
@@ -234,14 +244,13 @@ a.tp-address {
 neo-resizable.tp-sidebar-size {
   /* Room inside the clipping list for a 2px focus outline at a 2px offset. */
   --tp-nav-inset: 0.25rem;
-  --neo-resizable-handle-hover-bg: transparent;
   flex: none;
 }
 
 neo-sidebar.tp-sidebar {
   --neo-sidebar-width: min(var(--neo-resizable-width, 20rem), 85vw);
-  --neo-sidebar-bg: var(--page-bg);
-  --neo-sidebar-fg: var(--page-fg);
+  background: var(--page-bg);
+  color: var(--page-fg);
 }
 
 /* The handle is the divider between the sidebar and the editor, centered in the gap of
@@ -249,6 +258,12 @@ neo-sidebar.tp-sidebar {
 neo-resizable.tp-sidebar-size > [data-neo-resizable-handle="right"] {
   right: calc(-0.5 * (var(--neo-gap) + var(--neo-resizable-edge-thickness)));
   opacity: 1;
+}
+
+/* Hover and resizing darken the divider line, not the handle background. */
+neo-resizable.tp-sidebar-size > [data-neo-resizable-handle]:hover,
+neo-resizable.tp-sidebar-size:state(resizing) > [data-neo-resizable-handle] {
+  background: transparent;
 }
 
 neo-resizable.tp-sidebar-size > [data-neo-resizable-handle="right"]::before {
@@ -508,10 +523,8 @@ neo-button.tp-scope-menu {
   color: var(--muted);
 }
 
-/* The dark theme sets the card border on a :root selector that
-   outranks the one of this file. */
 .tp-card {
-  --neo-card-border-color: var(--tp-divider);
+  border-color: var(--tp-divider);
 }
 
 /* The head fills the card header, which lets .tp-card-action move to its end. */

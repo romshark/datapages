@@ -51,11 +51,10 @@
 	--page-radius: 0.1875rem;
 
 	/* A panel that floats over a card cannot share the card's colour, or it
-	 * reads as see-through. --neo-menu-bg follows --btn-bg, which is exactly
-	 * --surface: both panels are raised a step instead,
+	 * reads as see-through. The menu and the popover follow --btn-bg, which is
+	 * exactly --surface: both panels are raised a step instead,
 	 * lighter than the card in either colour scheme.
 	 */
-	--neo-menu-bg: #ffffff;
 	--neo-popover-bg: #ffffff;
 	--neo-popover-color: var(--page-fg);
 
@@ -101,7 +100,6 @@
 		--neo-button-ghost-hover-bg: var(--surface-2);
 		--neo-button-ghost-active-bg: var(--border);
 
-		--neo-menu-bg: var(--surface-2);
 		--neo-popover-bg: var(--surface-2);
 
 		--neo-button-primary-bg: #c9c9c4;
@@ -109,4 +107,9 @@
 		--neo-button-primary-hover-bg: #dcdcd7;
 		--neo-button-danger-hover-bg: #d81414;
 	}
+}
+
+/* Morpheus has no variable for the menu background. */
+neo-menu > [data-neo-menu-panel] {
+	background: var(--neo-popover-bg);
 }

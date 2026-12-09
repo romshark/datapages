@@ -1,16 +1,16 @@
 module github.com/romshark/datapages/example/offline-cache
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/romshark/datapages => ../../
 
 // Required by Datapages
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/romshark/datapages v0.11.4
+	github.com/romshark/datapages v0.11.8
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 )
 
 require (
@@ -25,8 +25,8 @@ require (
 	github.com/prometheus/common v0.74.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

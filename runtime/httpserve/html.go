@@ -56,11 +56,10 @@ type HTMLDocument struct {
 	// DocumentAttrs holds the attributes of the html element.
 	DocumentAttrs datapages.DocumentAttrs
 
-	// WriteHeadPrologue writes into the head between the opening tags and the
-	// Datastar script tag. It is the seam for a script that has to run before
-	// Datastar does, which a deferred module script cannot: the stateful-page
-	// fetch wrapper installs itself here so no request on the page escapes it.
-	// Nil when nothing needs that seam, which writes the head in a single piece.
+	// WriteHeadPrologue writes into the head after the build script and before
+	// HeadGeneric. It is the seam for a script that has to run before any
+	// script of the application: the stateful-page fetch wrapper installs
+	// itself here so no request on the page escapes it.
 	WriteHeadPrologue func(w io.Writer) error
 
 	Body            datapages.Component
@@ -80,10 +79,10 @@ type HTMLDocument struct {
 func (c *Core) WriteHTML(
 	w http.ResponseWriter, r *http.Request, doc HTMLDocument,
 ) error {
-	// A nonce or attributes make the prefix differ per response.
+	// A nonce or attributes make the start of the head differ per response.
 	// It's assembled in a pooled buffer and written in 1 piece,
 	// since the offline middleware sniffs the type from the first write.
-	// Without either, the prebuilt prefix is written.
+	// Without either, the prebuilt [Core.HTMLHead] is written.
 	nonce := c.CSPNonce(r)
 	var bp *[]byte
 	if nonce != "" || len(doc.DocumentAttrs) > 0 {
@@ -111,8 +110,17 @@ func (c *Core) WriteHTML(
 	if doc.Status != 0 {
 		w.WriteHeader(doc.Status)
 	}
-	if err := c.writeHTMLPrefix(w, bp, nonce, doc.WriteHeadPrologue); err != nil {
+	if bp == nil {
+		if _, err := io.WriteString(w, c.htmlHead); err != nil {
+			return err
+		}
+	} else if _, err := w.Write(*bp); err != nil {
 		return err
+	}
+	if doc.WriteHeadPrologue != nil {
+		if err := doc.WriteHeadPrologue(w); err != nil {
+			return err
+		}
 	}
 	if doc.HeadGeneric != nil {
 		if err := doc.HeadGeneric.Render(r.Context(), w); err != nil {
@@ -129,6 +137,16 @@ func (c *Core) WriteHTML(
 		if err != nil {
 			return err
 		}
+	}
+	// Module and defer scripts run in document order. Datastar goes last, which
+	// runs the CSRF fetch wrapper and the Web Component definitions of the head
+	// before Datastar applies its attributes. data-bind on a custom element that
+	// is not defined yet binds the value attribute instead of the value property
+	// and keeps that binding after the element is defined. See [issue 50].
+	//
+	// [issue 50]: https://github.com/romshark/datapages/issues/50
+	if err := c.writeDatastarScript(w, bp, nonce); err != nil {
+		return err
 	}
 	if _, err := io.WriteString(w, "</head><body"); err != nil {
 		return err
@@ -157,7 +175,7 @@ func (c *Core) WriteHTML(
 	return err
 }
 
-// htmlBufPool holds the buffers [Core.WriteHTML] assembles a prefix in.
+// htmlBufPool holds the buffers [Core.WriteHTML] assembles a head start in.
 var htmlBufPool = sync.Pool{New: func() any {
 	b := make([]byte, 0, 2<<10)
 	return &b
@@ -167,35 +185,11 @@ var htmlBufPool = sync.Pool{New: func() any {
 // A large attribute value grows a buffer past it, and the pool drops that buffer.
 const maxPooledHTMLBuf = 64 << 10
 
-// writeHTMLPrefix writes the document prefix through the Datastar script tag,
-// with prologue between the head and the script tag. bp holds the head
-// [Core.appendHTMLHead] assembled, or is nil for the prebuilt head.
-func (c *Core) writeHTMLPrefix(
-	w io.Writer, bp *[]byte, nonce string, prologue func(io.Writer) error,
-) error {
-	if bp == nil {
-		if prologue == nil {
-			_, err := io.WriteString(w, c.htmlPrefix)
-			return err
-		}
-		if _, err := io.WriteString(w, c.htmlHead); err != nil {
-			return err
-		}
-		if err := prologue(w); err != nil {
-			return err
-		}
+// writeDatastarScript writes the Datastar script tag with nonce. bp is the
+// buffer [Core.WriteHTML] assembled the head in, which it does for every nonce.
+func (c *Core) writeDatastarScript(w io.Writer, bp *[]byte, nonce string) error {
+	if nonce == "" {
 		_, err := io.WriteString(w, c.htmlDatastar)
-		return err
-	}
-	if prologue == nil {
-		*bp = c.appendDatastarScript(*bp, nonce)
-		_, err := w.Write(*bp)
-		return err
-	}
-	if _, err := w.Write(*bp); err != nil {
-		return err
-	}
-	if err := prologue(w); err != nil {
 		return err
 	}
 	*bp = c.appendDatastarScript((*bp)[:0], nonce)
@@ -203,9 +197,9 @@ func (c *Core) writeHTMLPrefix(
 	return err
 }
 
-// appendHTMLHead appends the document prefix up to the Datastar script tag to b:
-// the html element with attrs and the nonce, and the build script with the nonce.
-// It reports an invalid or reserved name in attrs.
+// appendHTMLHead appends the start of the document through the build script
+// to b: the html element with attrs and the nonce, and the build script with
+// the nonce. It reports an invalid or reserved name in attrs.
 func (c *Core) appendHTMLHead(
 	b []byte, nonce string, attrs datapages.DocumentAttrs,
 ) ([]byte, error) {
