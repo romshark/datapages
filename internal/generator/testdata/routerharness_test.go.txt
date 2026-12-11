@@ -1,0 +1,580 @@
+package routerharness
+
+// This file is copied next to the routers TestRouterMatchesServeMux
+// generates, which declare routeSets.
+
+import (
+	"bufio"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/romshark/datapages/runtime/httpserve"
+)
+
+type routeSet struct {
+	name     string
+	patterns []string
+	// assets is the pattern of the assets prefix, empty for none.
+	assets string
+	table  httpserve.RouteTable
+	serve  func(h *harness) func(http.ResponseWriter, *http.Request)
+}
+
+var wildcard = regexp.MustCompile(`\{([^}.$]+)(\.\.\.)?\}`)
+
+type routeVar struct {
+	name  string
+	multi bool
+}
+
+func varsOf(pattern string) []routeVar {
+	var vs []routeVar
+	for _, m := range wildcard.FindAllStringSubmatch(pattern, -1) {
+		vs = append(vs, routeVar{name: m[1], multi: m[2] != ""})
+	}
+	return vs
+}
+
+// harness is what the generated serveRoute calls besides the router.
+type harness struct {
+	*httpserve.Router
+	set   *routeSet
+	names []string
+	// routed holds the patterns of the routes the router served itself.
+	routed map[string]bool
+	// quiet makes the handlers do nothing, for the allocation tests and the benchmarks.
+	quiet bool
+}
+
+// handle is the handler of route, called as serveRoute calls the handlers of
+// an application.
+func (h *harness) handle(w http.ResponseWriter, r *http.Request, route int) {
+	if h.quiet {
+		return
+	}
+	p := h.set.table.Patterns[route]
+	h.routed[p] = true
+	h.write(w, r, "route "+p, nil)
+}
+
+// write writes what a handler sees of r as the body.
+func (h *harness) write(
+	w http.ResponseWriter, r *http.Request, handler string, values []string,
+) {
+	fmt.Fprintf(w, "%s\nvalues=%q\npattern=%q\nurl=%q\n",
+		handler, values, r.Pattern, r.URL)
+	for _, n := range h.names {
+		fmt.Fprintf(w, "PathValue(%q)=%q\n", n, r.PathValue(n))
+	}
+}
+
+// muxHandler is the handler net/http.ServeMux calls for pattern p. It reads
+// the values as the mux handlers setupHandlers registers do.
+func (h *harness) muxHandler(p string) http.Handler {
+	vs := varsOf(p)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var values [16]string
+		for i, v := range vs {
+			if v.multi {
+				values[i] = httpserve.WildcardPathValue(r, v.name)
+			} else {
+				values[i] = r.PathValue(v.name)
+			}
+		}
+		if !h.quiet {
+			h.write(w, r, "route "+p, slices.Clone(values[:len(vs)]))
+		}
+	})
+}
+
+// env is a router and a mux with the routes of 1 set.
+type env struct {
+	set    *routeSet
+	h      *harness
+	router func(http.ResponseWriter, *http.Request)
+	mux    *http.ServeMux
+	// fronts are what passes the requests to the router and the mux.
+	fronts []front
+}
+
+type front struct {
+	name        string
+	router, mux http.Handler
+}
+
+// newFronts returns the router and the mux on their own, and behind a
+// ServeMux that routes every request with a pattern with a wildcard and with
+// one without.
+func newFronts(router, mux http.Handler) []front {
+	behind := func(pattern string, h http.Handler) http.Handler {
+		m := http.NewServeMux()
+		m.Handle(pattern, h)
+		return m
+	}
+	return []front{
+		{"", router, mux},
+		{"behind /{outer...}", behind("/{outer...}", router), behind("/{outer...}", mux)},
+		{"behind /", behind("/", router), behind("/", mux)},
+	}
+}
+
+// newEnv returns the env of set, with the assets route if assets is set.
+func newEnv(t testing.TB, set *routeSet, assets bool) *env {
+	t.Helper()
+	h := &harness{
+		set: set, names: []string{"unknown", "pre", "outer"}, routed: map[string]bool{},
+	}
+	for _, p := range slices.Concat(set.patterns, []string{set.assets}) {
+		for _, v := range varsOf(p) {
+			if !slices.Contains(h.names, v.name) {
+				h.names = append(h.names, v.name)
+			}
+		}
+	}
+	mux := http.NewServeMux()
+	for _, p := range set.patterns {
+		mux.Handle(p, h.muxHandler(p))
+	}
+	var routerAssets http.Handler
+	if assets {
+		assetsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !h.quiet {
+				h.write(w, r, "assets", nil)
+			}
+		})
+		mux.Handle(set.assets, assetsHandler)
+		routerAssets = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !h.quiet {
+				h.routed[set.assets] = true
+			}
+			assetsHandler(w, r)
+		})
+	}
+	rt, err := httpserve.NewRouter(set.table, routerAssets, mux)
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	h.Router = rt
+	e := &env{set: set, h: h, router: set.serve(h), mux: mux}
+	e.fronts = newFronts(http.HandlerFunc(e.router), mux)
+	return e
+}
+
+// answer returns everything the caller of serve observes of how it answers a
+// copy of base.
+func (e *env) answer(
+	serve func(http.ResponseWriter, *http.Request), base *http.Request,
+) string {
+	r := base.Clone(base.Context())
+	w := httptest.NewRecorder()
+	serve(w, r)
+	var b strings.Builder
+	fmt.Fprintf(&b, "status=%d\nheader=%v\nbody:\n%s\nafter: pattern=%q url=%q\n",
+		w.Code, w.Header(), w.Body.String(), r.Pattern, r.URL)
+	for _, n := range e.h.names {
+		fmt.Fprintf(&b, "after: PathValue(%q)=%q\n", n, r.PathValue(n))
+	}
+	return b.String()
+}
+
+// compare reports whether the router answers r as the mux does, both behind
+// f, and the pattern of the route that served r, empty for none.
+func (e *env) compare(t testing.TB, f front, r *http.Request) (string, bool) {
+	t.Helper()
+	got, want := e.answer(f.router.ServeHTTP, r), e.answer(f.mux.ServeHTTP, r)
+	if got != want {
+		t.Errorf("%s %q (URL %#v) %s:\nrouter:\n%s\nmux:\n%s",
+			r.Method, r.RequestURI, *r.URL, f.name, got, want)
+		return "", false
+	}
+	_, body, _ := strings.Cut(got, "body:\n")
+	served, _, _ := strings.Cut(body, "\n")
+	if p, ok := strings.CutPrefix(served, "route "); ok {
+		return p, true
+	}
+	if served == "assets" {
+		return e.set.assets, true
+	}
+	return "", true
+}
+
+// readRequest parses a request as net/http.Server does,
+// nil if the server would reject it.
+func readRequest(method, target, proto string) *http.Request {
+	r, err := http.ReadRequest(bufio.NewReader(strings.NewReader(
+		method + " " + target + " " + proto + "\r\nHost: example.com\r\n\r\n")))
+	if err != nil {
+		return nil
+	}
+	return r
+}
+
+var methods = []string{
+	"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "QUERY", "OPTIONS",
+	"CONNECT", "TRACE", "get", "BREW",
+}
+
+// tokens are path segments that make the mux unescape, clean, redirect or reject a path.
+var tokens = []string{
+	"v", "_$", "anon", "", ".", "..", "%2F", "a%2Fb", "%41", "caf%C3%A9",
+	"100%25", "x%20y", "%7B", "{x}", "%2e", "%2E%2E", "a.b", "%",
+}
+
+// literals returns the path segments of the patterns of set.
+func literals(set *routeSet) []string {
+	var lits []string
+	for _, p := range slices.Concat(set.patterns, []string{set.assets}) {
+		_, path, _ := strings.Cut(p, " ")
+		for seg := range strings.SplitSeq(path, "/") {
+			if seg != "" && !strings.HasPrefix(seg, "{") && !slices.Contains(lits, seg) {
+				lits = append(lits, seg)
+			}
+		}
+	}
+	return lits
+}
+
+// samplePaths returns the paths of the patterns of set, with and without the
+// trailing slash and each wildcard replaced by a segment that sends the router
+// down branches it must backtrack from.
+func samplePaths(set *routeSet) []string {
+	values := slices.Concat([]string{"v", "_$", "a%2Fb", "x%20y"}, literals(set))
+	var paths []string
+	for _, p := range slices.Concat(set.patterns, []string{set.assets}) {
+		_, path, _ := strings.Cut(p, " ")
+		path = strings.TrimSuffix(path, "{$}")
+		vars := wildcard.FindAllString(path, -1)
+		if len(vars) == 0 {
+			paths = append(paths, path, path+"x/", path+"x/y")
+			continue
+		}
+		for _, val := range values {
+			for _, multi := range []string{"", val, val + "/" + val, val + "/"} {
+				q := path
+				for _, v := range vars {
+					if strings.HasSuffix(v, "...}") {
+						q = strings.Replace(q, v, multi, 1)
+					} else {
+						q = strings.Replace(q, v, val, 1)
+					}
+				}
+				paths = append(paths, q)
+			}
+		}
+	}
+	for _, p := range paths {
+		if p != "/" && p != "" {
+			paths = append(paths, strings.TrimSuffix(p, "/"))
+		}
+	}
+	return paths
+}
+
+// randomPaths returns n paths of up to 5 segments of literals of set and of
+// tokens.
+func randomPaths(set *routeSet, rnd *rand.Rand, n int) []string {
+	segs := slices.Concat(tokens, literals(set))
+	paths := make([]string, n)
+	for i := range paths {
+		var b strings.Builder
+		for range rnd.IntN(6) {
+			b.WriteString("/")
+			b.WriteString(segs[rnd.IntN(len(segs))])
+		}
+		if b.Len() == 0 || rnd.IntN(2) == 0 {
+			b.WriteString("/")
+		}
+		paths[i] = b.String()
+	}
+	return paths
+}
+
+// requests returns the requests of set the tests send: each path with each method,
+// some with a query, a path value set before routing or HTTP/1.0,
+// and requests whose URL a handler before the router rewrote.
+func requests(set *routeSet, paths []string, rnd *rand.Rand) []*http.Request {
+	var rs []*http.Request
+	add := func(r *http.Request) {
+		if r == nil {
+			return
+		}
+		for _, m := range methods {
+			c := r.Clone(r.Context())
+			c.Method = m
+			rs = append(rs, c)
+		}
+	}
+	for _, p := range paths {
+		proto := "HTTP/1.1"
+		if rnd.IntN(10) == 0 {
+			proto = "HTTP/1.0"
+		}
+		target := p
+		if rnd.IntN(5) == 0 {
+			target += "?q=1&r=%2F"
+		}
+		r := readRequest("GET", target, proto)
+		if r != nil && rnd.IntN(10) == 0 {
+			// A handler before the router set path values.
+			r.SetPathValue("pre", "1")
+			if vs := varsOf(set.patterns[rnd.IntN(len(set.patterns))]); len(vs) > 0 {
+				r.SetPathValue(vs[0].name, "pre")
+			}
+		}
+		add(r)
+		if r == nil || rnd.IntN(4) != 0 {
+			continue
+		}
+		// URLs readRequest does not produce.
+		for _, u := range []url.URL{
+			{
+				Path:    strings.TrimPrefix(r.URL.Path, "/"),
+				RawPath: strings.TrimPrefix(r.URL.RawPath, "/"),
+			},
+			{Path: r.URL.Path, RawPath: "/%zz"},
+			{Path: r.URL.Path + " x/"},
+			{Path: r.URL.Path + "é/"},
+			{Path: strings.ReplaceAll(r.URL.Path, "/", "%2F")},
+		} {
+			c := r.Clone(r.Context())
+			c.URL = &u
+			add(c)
+		}
+	}
+	add(&http.Request{
+		Method: "GET", URL: &url.URL{}, RequestURI: "", Proto: "HTTP/1.1",
+		ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{}, Host: "example.com",
+	})
+	for _, proto := range []string{"HTTP/1.0", "HTTP/1.1"} {
+		r := readRequest("OPTIONS", "*", proto)
+		add(r)
+		// The mux answers the asterisk request by its RequestURI.
+		c := r.Clone(r.Context())
+		c.URL = &url.URL{Path: "/"}
+		add(c)
+	}
+	if r := readRequest("CONNECT", "example.com:443", "HTTP/1.1"); r != nil {
+		rs = append(rs, r)
+	}
+	return rs
+}
+
+func TestRouterMatchesServeMux(t *testing.T) {
+	for _, set := range routeSets {
+		for _, assets := range []bool{false, true} {
+			if assets && set.assets == "" {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s/assets=%t", set.name, assets), func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t, set, assets)
+				rnd := rand.New(rand.NewPCG(1, uint64(len(set.name))))
+				paths := slices.Concat(samplePaths(set), randomPaths(set, rnd, 300))
+				served := map[string]bool{}
+				differences := 0
+				for i, r := range requests(set, paths, rnd) {
+					fronts := e.fronts[:1]
+					if i%4 == 0 {
+						fronts = e.fronts
+					}
+					for _, f := range fronts {
+						p, ok := e.compare(t, f, r)
+						if !ok {
+							if differences++; differences == 10 {
+								t.Fatal("stopped after 10 differences")
+							}
+						}
+						served[p] = true
+					}
+				}
+				for _, p := range set.patterns {
+					if !served[p] {
+						t.Errorf("no request reached %q", p)
+					}
+					if len(varsOf(p)) == 0 && !e.h.routed[p] {
+						t.Errorf("the router served no request with %q", p)
+					}
+				}
+				if assets && !e.h.routed[set.assets] {
+					t.Errorf("the router served no request with the assets route %q", set.assets)
+				}
+			})
+		}
+	}
+}
+
+// FuzzRouterMatchesServeMux sends requests of any method and target to every route set.
+func FuzzRouterMatchesServeMux(f *testing.F) {
+	for _, target := range []string{
+		"/", "/a/b/", "/a/../b", "//x", "/%2F/", "*", "/a?b",
+	} {
+		for _, m := range []string{"GET", "HEAD", "POST", "CONNECT"} {
+			f.Add(uint(0), true, uint8(0), m, target)
+		}
+	}
+	envs := map[*routeSet][2]*env{}
+	for _, set := range routeSets {
+		var es [2]*env
+		es[0] = newEnv(f, set, false)
+		if set.assets != "" {
+			es[1] = newEnv(f, set, true)
+		}
+		envs[set] = es
+	}
+	f.Fuzz(func(t *testing.T, setIndex uint, assets bool, front uint8, method, target string) {
+		set := routeSets[setIndex%uint(len(routeSets))]
+		e := envs[set][0]
+		if assets && envs[set][1] != nil {
+			e = envs[set][1]
+		}
+		if strings.ContainsAny(method+target, " \r\n") || method == "" {
+			return
+		}
+		if r := readRequest(method, target, "HTTP/1.1"); r != nil {
+			e.compare(t, e.fronts[int(front)%len(e.fronts)], r)
+		}
+	})
+}
+
+// TestRouterServes tests that the router serves the requests to the routes
+// without wildcards of example/classifieds itself, including HEAD requests and
+// the paths of the assets, which lack the trailing slash.
+func TestRouterServes(t *testing.T) {
+	e := newEnv(t, classifieds(t), true)
+	for _, tc := range []struct{ method, target, pattern string }{
+		{"GET", "/", "GET /"},
+		{"HEAD", "/", "GET /"},
+		{"GET", "/messages/", "GET /messages/{$}"},
+		{"HEAD", "/messages/?x=1", "GET /messages/{$}"},
+		{"POST", "/messages/writing-stopped/", "POST /messages/writing-stopped/{$}"},
+		{"GET", "/static/app.js", "GET /static/"},
+		{"GET", "/static/img/logo.svg", "GET /static/"},
+		{"HEAD", "/static/", "GET /static/"},
+	} {
+		clear(e.h.routed)
+		r := readRequest(tc.method, tc.target, "HTTP/1.1")
+		if p, _ := e.compare(t, e.fronts[0], r); p != tc.pattern || !e.h.routed[p] {
+			t.Errorf("%s %s: the router served %v, want %q", tc.method, tc.target, e.h.routed, tc.pattern)
+		}
+	}
+}
+
+func classifieds(t testing.TB) *routeSet {
+	t.Helper()
+	i := slices.IndexFunc(routeSets, func(s *routeSet) bool {
+		return s.name == "app example/classifieds/app"
+	})
+	if i < 0 {
+		t.Fatal("no route set of example/classifieds")
+	}
+	return routeSets[i]
+}
+
+// TestRouterAllocations tests that the router allocates nothing for the
+// requests it serves itself. It sends the paths of samplePaths that end in a
+// slash, as httpserve.Core passes every path except those of the assets, and
+// have nothing to unescape.
+func TestRouterAllocations(t *testing.T) {
+	for _, set := range routeSets {
+		t.Run(set.name, func(t *testing.T) {
+			e := newEnv(t, set, false)
+			for _, path := range samplePaths(set) {
+				if !strings.HasSuffix(path, "/") || strings.Contains(path, "%") {
+					continue
+				}
+				for _, m := range methods {
+					base := readRequest(m, path, "HTTP/1.1")
+					if base == nil {
+						continue
+					}
+					e.h.quiet = false
+					clear(e.h.routed)
+					p, _ := e.compare(t, e.fronts[0], base)
+					if !e.h.routed[p] {
+						continue
+					}
+					e.h.quiet = true
+					r, w := new(http.Request), &nopWriter{h: http.Header{}}
+					allocs := testing.AllocsPerRun(10, func() {
+						*r = *base
+						e.router(w, r)
+					})
+					if allocs != 0 {
+						t.Errorf("%s %s (%s): %v allocations", m, path, p, allocs)
+					}
+				}
+			}
+		})
+	}
+}
+
+// benchRequests are requests to the routes of the application of example/classifieds.
+var benchRequests = []struct{ name, method, path string }{
+	{"index", "GET", "/"},
+	{"literal", "GET", "/messages/"},
+	{"wildcard", "GET", "/post/some-slug/"},
+	{"wildcardStream", "GET", "/post/some-slug/_$/"},
+	{"action", "POST", "/messages/writing-stopped/"},
+	{"actionWildcard", "POST", "/post/some-slug/send-message/"},
+}
+
+type nopWriter struct{ h http.Header }
+
+func (w *nopWriter) Header() http.Header         { return w.h }
+func (w *nopWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (w *nopWriter) WriteHeader(int)             {}
+
+// benchmarkServe measures serve from a request as net/http.Server passes it to
+// the handler to the call of the handler. The handlers of the mux read the
+// path values, which the generated code passes to the handlers of the router.
+func benchmarkServe(
+	b *testing.B, serve func(e *env) func(http.ResponseWriter, *http.Request),
+) {
+	e := newEnv(b, classifieds(b), true)
+	h := serve(e)
+	for _, tc := range benchRequests {
+		base := readRequest(tc.method, tc.path, "HTTP/1.1")
+		e.h.quiet = false
+		if p, _ := e.compare(b, e.fronts[0], base); p == "" {
+			b.Fatalf("%s %s: no route", tc.method, tc.path)
+		}
+		e.h.quiet = true
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			r, w := new(http.Request), &nopWriter{h: http.Header{}}
+			for b.Loop() {
+				*r = *base
+				h(w, r)
+			}
+		})
+		b.Run(tc.name+"/parallel", func(b *testing.B) {
+			b.ReportAllocs()
+			b.RunParallel(func(pb *testing.PB) {
+				r, w := new(http.Request), &nopWriter{h: http.Header{}}
+				for pb.Next() {
+					*r = *base
+					h(w, r)
+				}
+			})
+		})
+	}
+}
+
+func BenchmarkRouter(b *testing.B) {
+	benchmarkServe(b, func(e *env) func(http.ResponseWriter, *http.Request) {
+		return e.router
+	})
+}
+
+func BenchmarkServeMux(b *testing.B) {
+	benchmarkServe(b, func(e *env) func(http.ResponseWriter, *http.Request) {
+		return e.mux.ServeHTTP
+	})
+}

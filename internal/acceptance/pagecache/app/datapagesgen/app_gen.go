@@ -514,6 +514,243 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /branch/{$}",
 		pageIndexHandlers{s}.POSTBranch)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /not-found/{$}",
+	2:  "GET /",
+	3:  "GET /list/{$}",
+	4:  "GET /offline/{$}",
+	5:  "GET /writer-probe/{$}",
+	6:  "POST /app-precache/{$}",
+	7:  "POST /app-precache-fail/{$}",
+	8:  "POST /app-body/{$}",
+	9:  "POST /app-redirect/{$}",
+	10: "POST /stream-write/{$}",
+	11: "POST /stream-write-fail/{$}",
+	12: "POST /redirect-write/{$}",
+	13: "POST /redirect-write-fail/{$}",
+	14: "POST /stream-redirect-write/{$}",
+	15: "POST /branch/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "list":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "not-found":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 1
+						}
+					}
+				}
+			case "offline":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 4
+						}
+					}
+				}
+			case "writer-probe":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			}
+			return 2
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "app-body":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 8
+						}
+					}
+				}
+			case "app-precache":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "app-precache-fail":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			case "app-redirect":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 9
+						}
+					}
+				}
+			case "branch":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 15
+						}
+					}
+				}
+			case "redirect-write":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 12
+						}
+					}
+				}
+			case "redirect-write-fail":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 13
+						}
+					}
+				}
+			case "stream-redirect-write":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 14
+						}
+					}
+				}
+			case "stream-write":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 10
+						}
+					}
+				}
+			case "stream-write-fail":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 11
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /not-found/{$}")
+		pageError404Handlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /list/{$}")
+		pageListHandlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /offline/{$}")
+		pageOfflineHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /writer-probe/{$}")
+		pageWriterProbeHandlers{s}.GET(w, r)
+	case 6:
+		s.RouteMatched(r, "POST /app-precache/{$}")
+		appHandlers{s}.POSTAppPrecache(w, r)
+	case 7:
+		s.RouteMatched(r, "POST /app-precache-fail/{$}")
+		appHandlers{s}.POSTAppPrecacheFail(w, r)
+	case 8:
+		s.RouteMatched(r, "POST /app-body/{$}")
+		appHandlers{s}.POSTAppBody(w, r)
+	case 9:
+		s.RouteMatched(r, "POST /app-redirect/{$}")
+		appHandlers{s}.POSTAppRedirect(w, r)
+	case 10:
+		s.RouteMatched(r, "POST /stream-write/{$}")
+		pageIndexHandlers{s}.POSTStream(w, r)
+	case 11:
+		s.RouteMatched(r, "POST /stream-write-fail/{$}")
+		pageIndexHandlers{s}.POSTStreamFail(w, r)
+	case 12:
+		s.RouteMatched(r, "POST /redirect-write/{$}")
+		pageIndexHandlers{s}.POSTRedirect(w, r)
+	case 13:
+		s.RouteMatched(r, "POST /redirect-write-fail/{$}")
+		pageIndexHandlers{s}.POSTRedirectFail(w, r)
+	case 14:
+		s.RouteMatched(r, "POST /stream-redirect-write/{$}")
+		pageIndexHandlers{s}.POSTStreamRedirect(w, r)
+	case 15:
+		s.RouteMatched(r, "POST /branch/{$}")
+		pageIndexHandlers{s}.POSTBranch(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 // httpErr404 reports an error of PageError404.GET.

@@ -495,6 +495,194 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /reattach/{$}",
 		pageIndexHandlers{s}.POSTReattach)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /",
+	2:  "GET /_$/{$}",
+	3:  "GET /files/{id}/{$}",
+	4:  "DELETE /files/{id}/{$}",
+	5:  "POST /limits/{$}",
+	6:  "POST /stage/{$}",
+	7:  "POST /cancel/{$}",
+	8:  "POST /start/{$}",
+	9:  "PUT /upload/{id}/{$}",
+	10: "POST /pause/{id}/{$}",
+	11: "POST /resume/{id}/{$}",
+	12: "POST /reattach/{$}",
+	13: "GET /static/",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 2
+						}
+					}
+				}
+			case "files":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "static":
+				if p1 != "" {
+					if assets {
+						return 13
+					}
+				}
+			}
+			return 1
+		}
+	case "DELETE":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			if seg1 == "files" {
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			}
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "cancel":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			case "limits":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			case "pause":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "reattach":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 12
+						}
+					}
+				}
+			case "resume":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "stage":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "start":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 8
+						}
+					}
+				}
+			}
+		}
+	case "PUT":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			if seg1 == "upload" {
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   13,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 5:
+		s.RouteMatched(r, "POST /limits/{$}")
+		pageIndexHandlers{s}.POSTLimits(w, r)
+	case 6:
+		s.RouteMatched(r, "POST /stage/{$}")
+		pageIndexHandlers{s}.POSTStage(w, r)
+	case 7:
+		s.RouteMatched(r, "POST /cancel/{$}")
+		pageIndexHandlers{s}.POSTCancel(w, r)
+	case 8:
+		s.RouteMatched(r, "POST /start/{$}")
+		pageIndexHandlers{s}.POSTStart(w, r)
+	case 12:
+		s.RouteMatched(r, "POST /reattach/{$}")
+		pageIndexHandlers{s}.POSTReattach(w, r)
+	case 13:
+		s.RouteMatched(r, "GET /static/")
+		s.ServeAssets(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

@@ -266,6 +266,247 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"QUERY /count/{$}",
 		pageIndexHandlers{s}.QUERYCount)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /about/{$}",
+	2:  "GET /boom/{$}",
+	3:  "GET /not-found/{$}",
+	4:  "GET /server-error/{$}",
+	5:  "GET /inbox/{$}",
+	6:  "GET /inbox/_$/{$}",
+	7:  "GET /",
+	8:  "POST /ping/{$}",
+	9:  "QUERY /status/{$}",
+	10: "POST /about/preview/{$}",
+	11: "POST /inbox/mark-read/{$}",
+	12: "POST /sign-in/{$}",
+	13: "POST /delete/{$}",
+	14: "QUERY /count/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "about":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 1
+						}
+					}
+				}
+			case "boom":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 2
+						}
+					}
+				}
+			case "inbox":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 5
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 6
+								}
+							}
+						}
+					}
+				}
+			case "not-found":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "server-error":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 4
+						}
+					}
+				}
+			}
+			return 7
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "about":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "preview" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 10
+								}
+							}
+						}
+					}
+				}
+			case "delete":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 13
+						}
+					}
+				}
+			case "inbox":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "mark-read" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 11
+								}
+							}
+						}
+					}
+				}
+			case "ping":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 8
+						}
+					}
+				}
+			case "sign-in":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 12
+						}
+					}
+				}
+			}
+		}
+	case "QUERY":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "count":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 14
+						}
+					}
+				}
+			case "status":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 9
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /about/{$}")
+		pageAboutHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /boom/{$}")
+		pageBoomHandlers{s}.GET(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /not-found/{$}")
+		pageError404Handlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /server-error/{$}")
+		pageError500Handlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /inbox/{$}")
+		pageInboxHandlers{s}.GET(w, r)
+	case 6:
+		s.RouteMatched(r, "GET /inbox/_$/{$}")
+		pageInboxHandlers{s}.GETStream(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "POST /ping/{$}")
+		appHandlers{s}.POSTPing(w, r)
+	case 9:
+		s.RouteMatched(r, "QUERY /status/{$}")
+		appHandlers{s}.QUERYStatus(w, r)
+	case 10:
+		s.RouteMatched(r, "POST /about/preview/{$}")
+		pageAboutHandlers{s}.POSTPreview(w, r)
+	case 11:
+		s.RouteMatched(r, "POST /inbox/mark-read/{$}")
+		pageInboxHandlers{s}.POSTMarkRead(w, r)
+	case 12:
+		s.RouteMatched(r, "POST /sign-in/{$}")
+		pageIndexHandlers{s}.POSTSignIn(w, r)
+	case 13:
+		s.RouteMatched(r, "POST /delete/{$}")
+		pageIndexHandlers{s}.POSTDelete(w, r)
+	case 14:
+		s.RouteMatched(r, "QUERY /count/{$}")
+		pageIndexHandlers{s}.QUERYCount(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 // httpErrFinal writes the error response without rendering PageError500.

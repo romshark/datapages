@@ -445,7 +445,8 @@ func MarkStream(w http.ResponseWriter) {
 // as one storing a CSP nonce with [http.Request.WithContext] does,
 // hands the router a copy.
 //
-// router must be the [http.ServeMux] itself. Like [MarkStream], it stores
+// router must set [http.Request.Pattern] on the request it receives,
+// as [http.ServeMux] does. Like [MarkStream], it stores
 // nothing unless w unwraps to the writer Middleware installed.
 func RecordRoute(router http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

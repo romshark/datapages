@@ -8,6 +8,14 @@ Releases up to v0.10.0 have their notes on
 
 ## [Unreleased]
 
+### Added
+
+#### Generated code
+
+Run `datapages gen` to apply these.
+
+- Add an experimental router, enabled by `DATAPAGES_EXPERIMENT=router`. It serves the routes without wildcards faster than `net/http.ServeMux` and passes the other requests to the mux, with no change in behavior. `NewServer` fails on an unknown experiment.
+
 ## [0.11.9] - 2026-12-09
 
 Fix `data-bind` on Web Components defined after Datastar starts.

@@ -694,6 +694,446 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /tabs/bump/{$}",
 		pageTabsHandlers{s}.POSTBump)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /background/{$}",
+	2:  "GET /background/_$/{$}",
+	3:  "GET /background/_$/anon/{$}",
+	4:  "GET /background-post/{slug}/{$}",
+	5:  "GET /background-post/{slug}/_$/{$}",
+	6:  "GET /background-post/{slug}/_$/anon/{$}",
+	7:  "GET /decode/{$}",
+	8:  "GET /decode/_$/{$}",
+	9:  "GET /decode/_$/anon/{$}",
+	10: "GET /inbox/{$}",
+	11: "GET /inbox/_$/{$}",
+	12: "GET /",
+	13: "GET /notes/{$}",
+	14: "GET /notes/_$/{$}",
+	15: "GET /notes/_$/anon/{$}",
+	16: "GET /panic/{$}",
+	17: "GET /panic/_$/{$}",
+	18: "GET /panic/_$/anon/{$}",
+	19: "GET /post/{slug}/{$}",
+	20: "GET /post/{slug}/_$/{$}",
+	21: "GET /post/{slug}/_$/anon/{$}",
+	22: "GET /rooms/{$}",
+	23: "GET /rooms/_$/{$}",
+	24: "GET /rooms/_$/anon/{$}",
+	25: "GET /tabs/{$}",
+	26: "GET /tabs/_$/{$}",
+	27: "GET /tabs/_$/anon/{$}",
+	28: "GET /threads/{thread}/{$}",
+	29: "GET /threads/{thread}/_$/{$}",
+	30: "POST /notes/count/{$}",
+	31: "POST /panic/fault/{$}",
+	32: "POST /rooms/post/{$}",
+	33: "POST /rooms/notice/{$}",
+	34: "POST /tabs/bump/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "background":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 1
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 2
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 3
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "background-post":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "decode":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 7
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 8
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 9
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "inbox":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 10
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 11
+								}
+							}
+						}
+					}
+				}
+			case "notes":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 13
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 14
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 15
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 16
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 17
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 18
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "post":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "rooms":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 22
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 23
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 24
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "tabs":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 25
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 26
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 27
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "threads":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			}
+			return 12
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "notes":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "count" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 30
+								}
+							}
+						}
+					}
+				}
+			case "panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "fault" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 31
+								}
+							}
+						}
+					}
+				}
+			case "rooms":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "notice":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 33
+								}
+							}
+						}
+					case "post":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 32
+								}
+							}
+						}
+					}
+				}
+			case "tabs":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "bump" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 34
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /background/{$}")
+		pageBackgroundHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /background/_$/{$}")
+		pageBackgroundHandlers{s}.GETStream(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /background/_$/anon/{$}")
+		pageBackgroundHandlers{s}.GETStreamAnon(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /decode/{$}")
+		pageDecodeHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /decode/_$/{$}")
+		pageDecodeHandlers{s}.GETStream(w, r)
+	case 9:
+		s.RouteMatched(r, "GET /decode/_$/anon/{$}")
+		pageDecodeHandlers{s}.GETStreamAnon(w, r)
+	case 10:
+		s.RouteMatched(r, "GET /inbox/{$}")
+		pageInboxHandlers{s}.GET(w, r)
+	case 11:
+		s.RouteMatched(r, "GET /inbox/_$/{$}")
+		pageInboxHandlers{s}.GETStream(w, r)
+	case 12:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 13:
+		s.RouteMatched(r, "GET /notes/{$}")
+		pageNotesHandlers{s}.GET(w, r)
+	case 14:
+		s.RouteMatched(r, "GET /notes/_$/{$}")
+		pageNotesHandlers{s}.GETStream(w, r)
+	case 15:
+		s.RouteMatched(r, "GET /notes/_$/anon/{$}")
+		pageNotesHandlers{s}.GETStreamAnon(w, r)
+	case 16:
+		s.RouteMatched(r, "GET /panic/{$}")
+		pagePanicHandlers{s}.GET(w, r)
+	case 17:
+		s.RouteMatched(r, "GET /panic/_$/{$}")
+		pagePanicHandlers{s}.GETStream(w, r)
+	case 18:
+		s.RouteMatched(r, "GET /panic/_$/anon/{$}")
+		pagePanicHandlers{s}.GETStreamAnon(w, r)
+	case 22:
+		s.RouteMatched(r, "GET /rooms/{$}")
+		pageRoomsHandlers{s}.GET(w, r)
+	case 23:
+		s.RouteMatched(r, "GET /rooms/_$/{$}")
+		pageRoomsHandlers{s}.GETStream(w, r)
+	case 24:
+		s.RouteMatched(r, "GET /rooms/_$/anon/{$}")
+		pageRoomsHandlers{s}.GETStreamAnon(w, r)
+	case 25:
+		s.RouteMatched(r, "GET /tabs/{$}")
+		pageTabsHandlers{s}.GET(w, r)
+	case 26:
+		s.RouteMatched(r, "GET /tabs/_$/{$}")
+		pageTabsHandlers{s}.GETStream(w, r)
+	case 27:
+		s.RouteMatched(r, "GET /tabs/_$/anon/{$}")
+		pageTabsHandlers{s}.GETStreamAnon(w, r)
+	case 30:
+		s.RouteMatched(r, "POST /notes/count/{$}")
+		pageNotesHandlers{s}.POSTCount(w, r)
+	case 31:
+		s.RouteMatched(r, "POST /panic/fault/{$}")
+		pagePanicHandlers{s}.POSTFault(w, r)
+	case 32:
+		s.RouteMatched(r, "POST /rooms/post/{$}")
+		pageRoomsHandlers{s}.POSTPost(w, r)
+	case 33:
+		s.RouteMatched(r, "POST /rooms/notice/{$}")
+		pageRoomsHandlers{s}.POSTNotice(w, r)
+	case 34:
+		s.RouteMatched(r, "POST /tabs/bump/{$}")
+		pageTabsHandlers{s}.POSTBump(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

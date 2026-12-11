@@ -27,7 +27,10 @@ Per case it:
    A difference fails with *run: mage genDatapages*.
    The case then runs what the generator writes today;
 2. runs `go test -race -count=1 -coverpkg=<generated packages> ./...` inside the
-   module and merges the coverage profile.
+   module, once with `DATAPAGES_EXPERIMENT` empty and once set to `router`, and
+   merges the coverage profiles. The second run builds with the tag
+   `datapages_routecheck`, which makes the router compare each route it serves
+   with the route of `net/http.ServeMux` and exit with status 3 on a difference.
 
 `go test ./internal/acceptance/ -run 'TestAcceptance/routing'` runs 1 case.
 `-short` skips all of them.
