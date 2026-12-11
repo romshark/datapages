@@ -138,6 +138,29 @@ The coding depends only on the `Accept-Encoding` header of the request, not on t
 
 Compression runs after every middleware of `datapages.WithMiddleware`, which reads and edits uncompressed bodies. Dev mode sends pages, action bodies and assets uncompressed and keeps SSE compression. Measure outside dev mode.
 
+## Try the experimental router
+
+`DATAPAGES_EXPERIMENT=router` serves the routes without wildcards with a router generated from the application's routes and passes the other requests to `net/http.ServeMux`:
+
+```sh
+DATAPAGES_EXPERIMENT=router ./server
+```
+
+Time to route a request to its handler, on the routes of the classifieds example, on an Intel Xeon w5-2455X:
+
+| Request | `ServeMux` | Router | `ServeMux`, 24 goroutines | Router, 24 goroutines |
+| ------- | ---------- | ------ | ------------------------- | --------------------- |
+| `GET /` | 58 ns | 26 ns | 65 ns | 2.0 ns |
+| `GET /messages/` | 92 ns | 48 ns | 65 ns | 3.6 ns |
+| `POST /messages/writing-stopped/` | 150 ns | 55 ns | 65 ns | 4.1 ns |
+| `GET /post/{slug}/` | 163 ns | 184 ns | 70 ns | 71 ns |
+| `GET /post/{slug}/_$/` | 191 ns | 213 ns | 71 ns | 71 ns |
+| `POST /post/{slug}/send-message/` | 211 ns | 240 ns | 70 ns | 71 ns |
+
+The parallel columns are wall time per request. With 24 goroutines the mux takes 65 to 71 ns per request, because every request acquires the same read lock. The router allocates nothing for a route without wildcards.
+
+A route with wildcards takes the router 22 to 28 ns longer, which it spends finding that the route has wildcards before it passes the request to the mux. Setting the path values itself would cost more, because without the mux `r.SetPathValue` allocates a map of 336 bytes per request. [Experiment `router`](../../SPECIFICATION.md#experiment-router) lists when the mux routes every request.
+
 ## Other settings that affect performance
 
 - Hidden tabs: by default a page closes its stream while its tab is hidden and reloads when the tab becomes visible again. A `GET` that returns `enableBackgroundStreaming` true keeps the stream and its encoder open while the tab is hidden and skips the reload. A `GET` that returns `disableRefreshAfterHidden` true only skips the reload. See [`enableBackgroundStreaming`](../../SPECIFICATION.md#get-return-value-enablebackgroundstreaming-datapagesenablebackgroundstreaming).
@@ -154,6 +177,12 @@ The numbers on this page come from benchmarks in the Datapages repository. The g
 - [`SSECompressionConfig`](https://pkg.go.dev/github.com/romshark/datapages#SSECompressionConfig): `BenchmarkReRender` in `runtime/sse` re-renders lists of 8 KB to 2 MB with 1 item changed.
 - [`ResponseCompressionConfig`](https://pkg.go.dev/github.com/romshark/datapages#ResponseCompressionConfig): `BenchmarkResponseCompression` in `runtime/httpserve` compresses pages of 8 KB and 100 KB.
 - [`assetcompress.Config`](https://pkg.go.dev/github.com/romshark/datapages/modules/assetcompress#Config): `BenchmarkPrecompress` in `modules/assetcompress` compresses files of the examples, such as a 222 KB script and a 218 KB stylesheet.
+
+The router table comes from `BenchmarkRouter` and `BenchmarkServeMux` in the module that `TestRouterMatchesServeMux` in `internal/generator` generates:
+
+```sh
+go test -run TestRouterMatchesServeMux -v -routerbench ./internal/generator
+```
 
 Times depend on the machine. Run a benchmark in a checkout of the repository to measure on yours. The sizes that `BenchmarkReRender` reports depend on the iteration count, because each iteration changes 1 more item of the list. `-benchtime 200x` reproduces the sizes of the godoc:
 

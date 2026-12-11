@@ -241,6 +241,158 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /o'reilly/{name}/move/{$}",
 		pageQuotedItemHandlers{s}.POSTMove)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /",
+	2:  "GET /item/{name}/{$}",
+	3:  "GET /item/{name}/_$/{$}",
+	4:  "GET /o'reilly/{$}",
+	5:  "GET /o'reilly/_$/{$}",
+	6:  "GET /o'reilly/{name}/{$}",
+	7:  "GET /o'reilly/{name}/_$/{$}",
+	8:  "GET /search/{$}",
+	9:  "POST /item/{name}/rename/{$}",
+	10: "POST /o'reilly/ping/{$}",
+	11: "POST /o'reilly/find/{$}",
+	12: "POST /o'reilly/{name}/rename/{$}",
+	13: "POST /o'reilly/{name}/move/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "item":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "o'reilly":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 4
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 5
+								}
+							}
+						}
+					}
+					if seg2 != "/" {
+						return -1
+					}
+				}
+			case "search":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 8
+						}
+					}
+				}
+			}
+			return 1
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "item":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "o'reilly":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "find":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 11
+								}
+							}
+						}
+					case "ping":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 10
+								}
+							}
+						}
+					}
+					if seg2 != "/" {
+						return -1
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /o'reilly/{$}")
+		pageQuotedHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /o'reilly/_$/{$}")
+		pageQuotedHandlers{s}.GETStream(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /search/{$}")
+		pageSearchHandlers{s}.GET(w, r)
+	case 10:
+		s.RouteMatched(r, "POST /o'reilly/ping/{$}")
+		pageQuotedHandlers{s}.POSTPing(w, r)
+	case 11:
+		s.RouteMatched(r, "POST /o'reilly/find/{$}")
+		pageQuotedHandlers{s}.POSTFind(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

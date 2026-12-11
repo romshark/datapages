@@ -456,6 +456,140 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /note/{$}",
 		pageIndexHandlers{s}.POSTNote)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1: "GET /",
+	2: "GET /_$/{$}",
+	3: "GET /other/{$}",
+	4: "GET /other/_$/{$}",
+	5: "GET /plain/{$}",
+	6: "POST /bump/{$}",
+	7: "POST /note/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 2
+						}
+					}
+				}
+			case "other":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 3
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 4
+								}
+							}
+						}
+					}
+				}
+			case "plain":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			}
+			return 1
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "bump":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "note":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /other/{$}")
+		pageOtherHandlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /other/_$/{$}")
+		pageOtherHandlers{s}.GETStream(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /plain/{$}")
+		pagePlainHandlers{s}.GET(w, r)
+	case 6:
+		s.RouteMatched(r, "POST /bump/{$}")
+		appHandlers{s}.POSTBump(w, r)
+	case 7:
+		s.RouteMatched(r, "POST /note/{$}")
+		pageIndexHandlers{s}.POSTNote(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

@@ -374,6 +374,417 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /room/broadcast/{$}",
 		pageRoomHandlers{s}.POSTBroadcast)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /adaptive/{$}",
+	2:  "GET /adaptive/_$/{$}",
+	3:  "GET /board/{name}/{$}",
+	4:  "GET /board/{name}/_$/{$}",
+	5:  "GET /chat/{$}",
+	6:  "GET /chat/_$/{$}",
+	7:  "GET /compressed/{$}",
+	8:  "GET /compressed/_$/{$}",
+	9:  "GET /",
+	10: "GET /_$/{$}",
+	11: "GET /log/{$}",
+	12: "GET /other/{$}",
+	13: "GET /other/_$/{$}",
+	14: "GET /panic-on-close/{$}",
+	15: "GET /panic-on-close/_$/{$}",
+	16: "GET /room/{$}",
+	17: "GET /room/_$/{$}",
+	18: "POST /adaptive/gzip/{$}",
+	19: "POST /adaptive/adapt/{$}",
+	20: "POST /chat/say/{$}",
+	21: "POST /note/{$}",
+	22: "POST /tick/{$}",
+	23: "POST /hold/{$}",
+	24: "POST /release/{$}",
+	25: "POST /both/{$}",
+	26: "POST /canceled/{$}",
+	27: "POST /room/say/{$}",
+	28: "POST /room/broadcast/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 10
+						}
+					}
+				}
+			case "adaptive":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 1
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 2
+								}
+							}
+						}
+					}
+				}
+			case "board":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "chat":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 5
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 6
+								}
+							}
+						}
+					}
+				}
+			case "compressed":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 7
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 8
+								}
+							}
+						}
+					}
+				}
+			case "log":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 11
+						}
+					}
+				}
+			case "other":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 12
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 13
+								}
+							}
+						}
+					}
+				}
+			case "panic-on-close":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 14
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 15
+								}
+							}
+						}
+					}
+				}
+			case "room":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 16
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 17
+								}
+							}
+						}
+					}
+				}
+			}
+			return 9
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "adaptive":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "adapt":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 19
+								}
+							}
+						}
+					case "gzip":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 18
+								}
+							}
+						}
+					}
+				}
+			case "both":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 25
+						}
+					}
+				}
+			case "canceled":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 26
+						}
+					}
+				}
+			case "chat":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "say" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 20
+								}
+							}
+						}
+					}
+				}
+			case "hold":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 23
+						}
+					}
+				}
+			case "note":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 21
+						}
+					}
+				}
+			case "release":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 24
+						}
+					}
+				}
+			case "room":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "broadcast":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 28
+								}
+							}
+						}
+					case "say":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 27
+								}
+							}
+						}
+					}
+				}
+			case "tick":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 22
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /adaptive/{$}")
+		pageAdaptiveHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /adaptive/_$/{$}")
+		pageAdaptiveHandlers{s}.GETStream(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /chat/{$}")
+		pageChatHandlers{s}.GET(w, r)
+	case 6:
+		s.RouteMatched(r, "GET /chat/_$/{$}")
+		pageChatHandlers{s}.GETStream(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /compressed/{$}")
+		pageCompressedHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /compressed/_$/{$}")
+		pageCompressedHandlers{s}.GETStream(w, r)
+	case 9:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 10:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 11:
+		s.RouteMatched(r, "GET /log/{$}")
+		pageLogHandlers{s}.GET(w, r)
+	case 12:
+		s.RouteMatched(r, "GET /other/{$}")
+		pageOtherHandlers{s}.GET(w, r)
+	case 13:
+		s.RouteMatched(r, "GET /other/_$/{$}")
+		pageOtherHandlers{s}.GETStream(w, r)
+	case 14:
+		s.RouteMatched(r, "GET /panic-on-close/{$}")
+		pagePanicOnCloseHandlers{s}.GET(w, r)
+	case 15:
+		s.RouteMatched(r, "GET /panic-on-close/_$/{$}")
+		pagePanicOnCloseHandlers{s}.GETStream(w, r)
+	case 16:
+		s.RouteMatched(r, "GET /room/{$}")
+		pageRoomHandlers{s}.GET(w, r)
+	case 17:
+		s.RouteMatched(r, "GET /room/_$/{$}")
+		pageRoomHandlers{s}.GETStream(w, r)
+	case 18:
+		s.RouteMatched(r, "POST /adaptive/gzip/{$}")
+		pageAdaptiveHandlers{s}.POSTGzip(w, r)
+	case 19:
+		s.RouteMatched(r, "POST /adaptive/adapt/{$}")
+		pageAdaptiveHandlers{s}.POSTAdapt(w, r)
+	case 20:
+		s.RouteMatched(r, "POST /chat/say/{$}")
+		pageChatHandlers{s}.POSTSay(w, r)
+	case 21:
+		s.RouteMatched(r, "POST /note/{$}")
+		pageIndexHandlers{s}.POSTNote(w, r)
+	case 22:
+		s.RouteMatched(r, "POST /tick/{$}")
+		pageIndexHandlers{s}.POSTTick(w, r)
+	case 23:
+		s.RouteMatched(r, "POST /hold/{$}")
+		pageIndexHandlers{s}.POSTHold(w, r)
+	case 24:
+		s.RouteMatched(r, "POST /release/{$}")
+		pageIndexHandlers{s}.POSTRelease(w, r)
+	case 25:
+		s.RouteMatched(r, "POST /both/{$}")
+		pageIndexHandlers{s}.POSTBoth(w, r)
+	case 26:
+		s.RouteMatched(r, "POST /canceled/{$}")
+		pageIndexHandlers{s}.POSTCanceled(w, r)
+	case 27:
+		s.RouteMatched(r, "POST /room/say/{$}")
+		pageRoomHandlers{s}.POSTSay(w, r)
+	case 28:
+		s.RouteMatched(r, "POST /room/broadcast/{$}")
+		pageRoomHandlers{s}.POSTBroadcast(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

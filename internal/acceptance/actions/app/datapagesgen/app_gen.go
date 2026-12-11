@@ -219,6 +219,360 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /form/remove/{$}",
 		pageFormHandlers{s}.POSTRemove)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /form/{$}",
+	2:  "GET /",
+	3:  "GET /log/{$}",
+	4:  "POST /ping/{$}",
+	5:  "QUERY /lookup/{$}",
+	6:  "DELETE /all/{$}",
+	7:  "POST /form/submit/{$}",
+	8:  "PUT /form/replace/{$}",
+	9:  "PATCH /form/touch/{$}",
+	10: "DELETE /form/remove/{$}",
+	11: "QUERY /form/search/{$}",
+	12: "POST /form/{id}/bump/{$}",
+	13: "POST /form/render/{$}",
+	14: "POST /form/go/{$}",
+	15: "POST /form/go-stream/{$}",
+	16: "POST /form/patch/{$}",
+	17: "POST /form/patch-at/{$}",
+	18: "POST /form/signals-raw/{$}",
+	19: "POST /form/signals-missing/{$}",
+	20: "POST /form/signals-bad/{$}",
+	21: "POST /form/remove/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "form":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 1
+						}
+					}
+				}
+			case "log":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			}
+			return 2
+		}
+	case "DELETE":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "all":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "form":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "remove" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 10
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	case "PATCH":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			if seg1 == "form" {
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "touch" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 9
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "form":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "go":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 14
+								}
+							}
+						}
+					case "go-stream":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 15
+								}
+							}
+						}
+					case "patch":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 16
+								}
+							}
+						}
+					case "patch-at":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 17
+								}
+							}
+						}
+					case "remove":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 21
+								}
+							}
+						}
+					case "render":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 13
+								}
+							}
+						}
+					case "signals-bad":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 20
+								}
+							}
+						}
+					case "signals-missing":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 19
+								}
+							}
+						}
+					case "signals-raw":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 18
+								}
+							}
+						}
+					case "submit":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 7
+								}
+							}
+						}
+					}
+					if seg2 != "/" {
+						return -1
+					}
+				}
+			case "ping":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 4
+						}
+					}
+				}
+			}
+		}
+	case "PUT":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			if seg1 == "form" {
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "replace" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 8
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	case "QUERY":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "form":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "search" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 11
+								}
+							}
+						}
+					}
+				}
+			case "lookup":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /form/{$}")
+		pageFormHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /log/{$}")
+		pageLogHandlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "POST /ping/{$}")
+		appHandlers{s}.POSTPing(w, r)
+	case 5:
+		s.RouteMatched(r, "QUERY /lookup/{$}")
+		appHandlers{s}.QUERYLookup(w, r)
+	case 6:
+		s.RouteMatched(r, "DELETE /all/{$}")
+		appHandlers{s}.DELETEAll(w, r)
+	case 7:
+		s.RouteMatched(r, "POST /form/submit/{$}")
+		pageFormHandlers{s}.POSTSubmit(w, r)
+	case 8:
+		s.RouteMatched(r, "PUT /form/replace/{$}")
+		pageFormHandlers{s}.PUTReplace(w, r)
+	case 9:
+		s.RouteMatched(r, "PATCH /form/touch/{$}")
+		pageFormHandlers{s}.PATCHTouch(w, r)
+	case 10:
+		s.RouteMatched(r, "DELETE /form/remove/{$}")
+		pageFormHandlers{s}.DELETERemove(w, r)
+	case 11:
+		s.RouteMatched(r, "QUERY /form/search/{$}")
+		pageFormHandlers{s}.QUERYSearch(w, r)
+	case 13:
+		s.RouteMatched(r, "POST /form/render/{$}")
+		pageFormHandlers{s}.POSTRender(w, r)
+	case 14:
+		s.RouteMatched(r, "POST /form/go/{$}")
+		pageFormHandlers{s}.POSTGo(w, r)
+	case 15:
+		s.RouteMatched(r, "POST /form/go-stream/{$}")
+		pageFormHandlers{s}.POSTGoStream(w, r)
+	case 16:
+		s.RouteMatched(r, "POST /form/patch/{$}")
+		pageFormHandlers{s}.POSTPatch(w, r)
+	case 17:
+		s.RouteMatched(r, "POST /form/patch-at/{$}")
+		pageFormHandlers{s}.POSTPatchAt(w, r)
+	case 18:
+		s.RouteMatched(r, "POST /form/signals-raw/{$}")
+		pageFormHandlers{s}.POSTSignalsRaw(w, r)
+	case 19:
+		s.RouteMatched(r, "POST /form/signals-missing/{$}")
+		pageFormHandlers{s}.POSTSignalsMissing(w, r)
+	case 20:
+		s.RouteMatched(r, "POST /form/signals-bad/{$}")
+		pageFormHandlers{s}.POSTSignalsBad(w, r)
+	case 21:
+		s.RouteMatched(r, "POST /form/remove/{$}")
+		pageFormHandlers{s}.POSTRemove(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

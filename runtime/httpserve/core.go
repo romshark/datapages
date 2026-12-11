@@ -25,6 +25,7 @@ import (
 
 	"github.com/romshark/datapages"
 	"github.com/romshark/datapages/internal/exactpath"
+	"github.com/romshark/datapages/internal/experiment"
 	"github.com/romshark/datapages/internal/logsample"
 	"github.com/romshark/datapages/modules/assetcompress"
 	"github.com/romshark/datapages/runtime/prom"
@@ -61,6 +62,9 @@ const (
 // A generated server embeds it, registers its routes on
 // [Core.Mux] and calls [Core.Build].
 type Core struct {
+	// Router is the router of DATAPAGES_EXPERIMENT=router, nil without it.
+	*Router
+
 	// assetsURLPrefix is the path static files are served under.
 	// Empty when the application serves none.
 	assetsURLPrefix string
@@ -74,10 +78,20 @@ type Core struct {
 	lockRun   sync.Mutex
 	runCancel context.CancelFunc
 
-	httpServer          *http.Server
-	metricsServer       *http.Server
-	mux                 *http.ServeMux
-	handler             http.Handler
+	httpServer    *http.Server
+	metricsServer *http.Server
+	mux           *http.ServeMux
+	handler       http.Handler
+	// serveRoute and routes are what [Core.SetRouter] received.
+	serveRoute func(http.ResponseWriter, *http.Request)
+	routes     RouteTable
+	// muxOnly makes the mux route every request in place of serveRoute.
+	muxOnly atomic.Bool
+	// built is set once [Core.Build] ran.
+	built bool
+	// shadow holds the routes of Router, nil unless the router is checked.
+	shadow              *http.ServeMux
+	experiment          experiment.Set
 	logger              *slog.Logger
 	sampledLogger       *slog.Logger
 	middleware          []func(http.Handler) http.Handler
@@ -129,7 +143,12 @@ type Core struct {
 // An empty prefix serves none. Every asset file system passes through
 // [notBrowsableFS] unless cfg.AssetsBrowsable is set,
 // whichever option carried the file system here.
+// It fails on an unknown experiment in [experiment.EnvVar].
 func NewCore(cfg datapages.ServerConfig, assetsURLPrefix string) (*Core, error) {
+	exp, err := experiment.Parse(os.Getenv(experiment.EnvVar))
+	if err != nil {
+		return nil, err
+	}
 	// Direct ServerConfig values bypass option validation.
 	if conf := cfg.SSECompression; conf != nil {
 		if err := conf.Validate(); err != nil {
@@ -142,6 +161,7 @@ func NewCore(cfg datapages.ServerConfig, assetsURLPrefix string) (*Core, error) 
 		}
 	}
 	c := &Core{
+		experiment:          exp,
 		assetsURLPrefix:     assetsURLPrefix,
 		mux:                 http.NewServeMux(),
 		middleware:          cfg.Middleware,
@@ -268,6 +288,7 @@ func (c *Core) Build() {
 		c.httpServer.ErrorLog = slog.NewLogLogger(c.logger.Handler(), slog.LevelError)
 	}
 
+	var assets http.Handler
 	if c.assetsFS != nil && c.assetsURLPrefix != "" {
 		fsys := c.assetsFS
 		if !c.assetsBrowsable {
@@ -300,11 +321,14 @@ func (c *Core) Build() {
 			h = newAssetsCache(fsys, tags, conf, h)
 		}
 		h = exactSpellings(exact, h)
-		c.mux.Handle("GET "+c.assetsURLPrefix,
-			http.StripPrefix(c.assetsURLPrefix, servingAssets(h)))
+		assets = http.StripPrefix(c.assetsURLPrefix, servingAssets(h))
+		c.mux.Handle("GET "+c.assetsURLPrefix, assets)
 	}
 
 	c.handler = http.Handler(c.mux)
+	if c.serveRoute != nil {
+		c.installRouter(assets)
+	}
 	if c.metricsServer != nil {
 		// The application middleware between the mux and the outermost
 		// [prom.Middleware] may hand the mux a copy of the request.
@@ -330,6 +354,7 @@ func (c *Core) Build() {
 		c.handler = c.outermost(c.handler)
 	}
 	c.httpServer.Handler = c
+	c.built = true
 }
 
 // servingAssets marks the responses of next as files, as [ServeFile] does.
@@ -348,13 +373,21 @@ func servingAssets(next http.Handler) http.Handler {
 // Handlers registered directly on it pass through the configured middleware.
 // They don't receive the Datastar, session, CSRF, or origin checks emitted into
 // generated handlers. The caller must apply the checks each handler needs.
-func (c *Core) Mux() *http.ServeMux { return c.mux }
+//
+// The router of [Core.SetRouter] knows only the routes registered before [Core.Build].
+// A call after it makes the mux route every request from then on.
+func (c *Core) Mux() *http.ServeMux {
+	if c.built && c.Router != nil {
+		c.useMux("Mux was called after the server was built")
+	}
+	return c.mux
+}
 
 // Logger is the logger the server writes to.
 func (c *Core) Logger() *slog.Logger { return c.logger }
 
-// SampledLogger is the logger for a warning the framework emits on every render
-// or request.
+// SampledLogger is the logger for a warning the framework emits
+// on every render or request.
 // It writes 1 record of each kind per interval and counts what it throttles,
 // which [github.com/romshark/datapages.WithLogSampling] configures.
 // Application code writes to [Core.Logger] instead.
@@ -878,6 +911,10 @@ func (c *Core) listenAndServe(
 		// which a deployment that inherited the variable doesn't have.
 		c.logger.Warn("dev mode is on",
 			slog.String("env", datapages.EnvVarDevMode+"/TEMPL_DEV_MODE"))
+	}
+	if exp := c.experiment.String(); exp != "" {
+		c.logger.Warn("experiments are on",
+			slog.String("env", experiment.EnvVar+"="+exp))
 	}
 	c.httpServer.Addr = addr
 	// Bind here rather than in [http.Server.ListenAndServe] so that the port

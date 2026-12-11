@@ -189,3 +189,55 @@ func FuzzSegments(f *testing.F) {
 		}
 	})
 }
+
+// TestParse tests the segments of the patterns the generator registers.
+func TestParse(t *testing.T) {
+	lit := func(s string) Segment { return Segment{S: s} }
+	wild := func(s string) Segment { return Segment{S: s, Wild: true} }
+	multi := func(s string) Segment { return Segment{S: s, Wild: true, Multi: true} }
+
+	for name, tt := range map[string]struct {
+		pattern string
+		method  string
+		want    []Segment
+	}{
+		"root":            {"GET /", "GET", []Segment{multi("")}},
+		"root exact":      {"GET /{$}", "GET", []Segment{lit("/")}},
+		"literal":         {"POST /a/b/{$}", "POST", []Segment{lit("a"), lit("b"), lit("/")}},
+		"prefix":          {"GET /static/", "GET", []Segment{lit("static"), multi("")}},
+		"no slash":        {"GET /a", "GET", []Segment{lit("a")}},
+		"var":             {"GET /post/{slug}/{$}", "GET", []Segment{lit("post"), wild("slug"), lit("/")}},
+		"stream":          {"GET /p/{x}/_$/{$}", "GET", []Segment{lit("p"), wild("x"), lit("_$"), lit("/")}},
+		"wildcard":        {"GET /f/{path...}", "GET", []Segment{lit("f"), multi("path")}},
+		"escaped":         {"GET /caf%C3%A9/{$}", "GET", []Segment{lit("café"), lit("/")}},
+		"escaped slash":   {"GET /a%2Fb/{$}", "GET", []Segment{lit("a/b"), lit("/")}},
+		"invalid escape":  {"GET /a%zz/{$}", "GET", []Segment{lit("a%zz"), lit("/")}},
+		"query method":    {"QUERY /q/{$}", "QUERY", []Segment{lit("q"), lit("/")}},
+		"wildcard at end": {"GET /{rest...}", "GET", []Segment{multi("rest")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			method, segs, ok := Parse(tt.pattern)
+			require.True(t, ok)
+			require.Equal(t, tt.method, method)
+			require.Equal(t, tt.want, segs)
+		})
+	}
+}
+
+// TestParseRejects tests the patterns Parse leaves to net/http.
+func TestParseRejects(t *testing.T) {
+	for name, pattern := range map[string]string{
+		"no method":           "/a/",
+		"host":                "GET example.com/a/",
+		"empty":               "",
+		"exact not at end":    "GET /{$}/a",
+		"wildcard not at end": "GET /{a...}/b",
+		"unclosed":            "GET /{a/b",
+		"empty wildcard":      "GET /{}/",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, ok := Parse(pattern)
+			require.False(t, ok)
+		})
+	}
+}

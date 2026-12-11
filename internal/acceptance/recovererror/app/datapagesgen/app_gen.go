@@ -348,6 +348,294 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"GET /thing/{id}/file/{$}",
 		pageThingHandlers{s}.GETFile)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /boom/{$}",
+	2:  "GET /not-found/{$}",
+	3:  "GET /server-error/{$}",
+	4:  "GET /",
+	5:  "GET /panic-page/{$}",
+	6:  "GET /pointer/{id}/{$}",
+	7:  "GET /render-panic/{$}",
+	8:  "GET /stream-panic/{$}",
+	9:  "GET /stream-panic/_$/{$}",
+	10: "GET /thing/{id}/{$}",
+	11: "GET /thing/{id}/_$/{$}",
+	12: "POST /app-act/{$}",
+	13: "GET /app-file/{$}",
+	14: "POST /bad/{$}",
+	15: "POST /missing/{$}",
+	16: "POST /plain/{$}",
+	17: "POST /unrecoverable/{$}",
+	18: "POST /panic/{$}",
+	19: "POST /recover-panic/{$}",
+	20: "POST /config-panic/{$}",
+	21: "POST /thing/{id}/act/{$}",
+	22: "POST /thing/{id}/plain/{$}",
+	23: "GET /thing/{id}/file/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "app-file":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 13
+						}
+					}
+				}
+			case "boom":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 1
+						}
+					}
+				}
+			case "not-found":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 2
+						}
+					}
+				}
+			case "panic-page":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			case "pointer":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "render-panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			case "server-error":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "stream-panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 8
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 9
+								}
+							}
+						}
+					}
+				}
+			case "thing":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			}
+			return 4
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "app-act":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 12
+						}
+					}
+				}
+			case "bad":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 14
+						}
+					}
+				}
+			case "config-panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 20
+						}
+					}
+				}
+			case "missing":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 15
+						}
+					}
+				}
+			case "panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 18
+						}
+					}
+				}
+			case "plain":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 16
+						}
+					}
+				}
+			case "recover-panic":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 19
+						}
+					}
+				}
+			case "thing":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "unrecoverable":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 17
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /boom/{$}")
+		pageBoomHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /not-found/{$}")
+		pageError404Handlers{s}.GET(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /server-error/{$}")
+		pageError500Handlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /panic-page/{$}")
+		pagePanicHandlers{s}.GET(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /render-panic/{$}")
+		pageRenderPanicHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /stream-panic/{$}")
+		pageStreamPanicHandlers{s}.GET(w, r)
+	case 9:
+		s.RouteMatched(r, "GET /stream-panic/_$/{$}")
+		pageStreamPanicHandlers{s}.GETStream(w, r)
+	case 12:
+		s.RouteMatched(r, "POST /app-act/{$}")
+		appHandlers{s}.POSTAppAct(w, r)
+	case 13:
+		s.RouteMatched(r, "GET /app-file/{$}")
+		appHandlers{s}.GETAppFile(w, r)
+	case 14:
+		s.RouteMatched(r, "POST /bad/{$}")
+		pageIndexHandlers{s}.POSTBad(w, r)
+	case 15:
+		s.RouteMatched(r, "POST /missing/{$}")
+		pageIndexHandlers{s}.POSTMissing(w, r)
+	case 16:
+		s.RouteMatched(r, "POST /plain/{$}")
+		pageIndexHandlers{s}.POSTPlain(w, r)
+	case 17:
+		s.RouteMatched(r, "POST /unrecoverable/{$}")
+		pageIndexHandlers{s}.POSTUnrecoverable(w, r)
+	case 18:
+		s.RouteMatched(r, "POST /panic/{$}")
+		pageIndexHandlers{s}.POSTPanic(w, r)
+	case 19:
+		s.RouteMatched(r, "POST /recover-panic/{$}")
+		pageIndexHandlers{s}.POSTRecoverPanic(w, r)
+	case 20:
+		s.RouteMatched(r, "POST /config-panic/{$}")
+		pageIndexHandlers{s}.POSTConfigPanic(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 // httpErrFinal writes the error response without rendering PageError500.
