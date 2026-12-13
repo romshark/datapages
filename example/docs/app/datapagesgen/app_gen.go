@@ -512,6 +512,155 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"DELETE /delete/{id}/{$}",
 		pageIndexHandlers{s}.DELETEDoc)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /doc/{id}/{$}",
+	2:  "GET /doc/{id}/_$/{$}",
+	3:  "GET /not-found/{$}",
+	4:  "GET /",
+	5:  "GET /_$/{$}",
+	6:  "GET /offline/{$}",
+	7:  "GET /images/{name}/{$}",
+	8:  "POST /doc/{id}/submit/{$}",
+	9:  "POST /doc/{id}/restore/{$}",
+	10: "POST /doc/{id}/cursor/{$}",
+	11: "POST /doc/{id}/rename/{$}",
+	12: "POST /doc/{id}/image/{$}",
+	13: "POST /create/{template}/{$}",
+	14: "DELETE /delete/{id}/{$}",
+	15: "GET /static/",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			case "doc":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "images":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "not-found":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "offline":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "static":
+				if p1 != "" {
+					if assets {
+						return 15
+					}
+				}
+			}
+			return 4
+		}
+	case "DELETE":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			if seg1 == "delete" {
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			}
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "create":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "doc":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   15,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 3:
+		s.RouteMatched(r, "GET /not-found/{$}")
+		pageError404Handlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 6:
+		s.RouteMatched(r, "GET /offline/{$}")
+		pageOfflineHandlers{s}.GET(w, r)
+	case 15:
+		s.RouteMatched(r, "GET /static/")
+		s.ServeAssets(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 // httpErr404 reports an error of PageError404.GET.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/romshark/datapages/internal/parser/model"
+	"github.com/romshark/datapages/internal/routepattern"
 )
 
 // validateModel checks the invariants the writers rely on.
@@ -55,6 +56,21 @@ func validateModel(m *model.App) error {
 					"which the model does not declare",
 				h.Name, h.InputState.StateTypeName,
 			)
+		}
+	}
+	// writeRouter panics on a route routepattern.Parse rejects.
+	// The parser reports such routes, because net/http.ServeMux refuses them too.
+	// The router matches HEAD with GET routes and has no CONNECT rules,
+	// and the parser produces neither method.
+	for _, r := range Routes(m) {
+		method, _, ok := routepattern.Parse(r.Pattern)
+		if !ok {
+			return fmt.Errorf("model is incomplete: route %q of %s is not a valid pattern",
+				r.Pattern, r.Owner)
+		}
+		if method == "HEAD" || method == "CONNECT" {
+			return fmt.Errorf("model is incomplete: route %q of %s has the method %s",
+				r.Pattern, r.Owner, method)
 		}
 	}
 	return nil

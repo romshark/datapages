@@ -237,6 +237,191 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /register/submit/{$}",
 		pageRegisterHandlers{s}.POSTSubmit)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1: "GET /",
+	2: "GET /_$/{$}",
+	3: "GET /login/{$}",
+	4: "GET /register/{$}",
+	5: "POST /signout/{$}",
+	6: "QUERY /login/validate/{$}",
+	7: "POST /login/submit/{$}",
+	8: "QUERY /register/validate/{$}",
+	9: "POST /register/submit/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 2
+						}
+					}
+				}
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "register":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 4
+						}
+					}
+				}
+			}
+			return 1
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "submit" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 7
+								}
+							}
+						}
+					}
+				}
+			case "register":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "submit" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 9
+								}
+							}
+						}
+					}
+				}
+			case "signout":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			}
+		}
+	case "QUERY":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "validate" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 6
+								}
+							}
+						}
+					}
+				}
+			case "register":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "validate" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 8
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /login/{$}")
+		pageLoginHandlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /register/{$}")
+		pageRegisterHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "POST /signout/{$}")
+		appHandlers{s}.POSTSignOut(w, r)
+	case 6:
+		s.RouteMatched(r, "QUERY /login/validate/{$}")
+		pageLoginHandlers{s}.QUERYValidate(w, r)
+	case 7:
+		s.RouteMatched(r, "POST /login/submit/{$}")
+		pageLoginHandlers{s}.POSTSubmit(w, r)
+	case 8:
+		s.RouteMatched(r, "QUERY /register/validate/{$}")
+		pageRegisterHandlers{s}.QUERYValidate(w, r)
+	case 9:
+		s.RouteMatched(r, "POST /register/submit/{$}")
+		pageRegisterHandlers{s}.POSTSubmit(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

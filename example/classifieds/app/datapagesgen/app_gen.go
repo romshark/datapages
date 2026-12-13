@@ -650,6 +650,446 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /settings/close-all-sessions/{$}",
 		pageSettingsHandlers{s}.POSTCloseAllSessions)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /not-found/{$}",
+	2:  "GET /not-found/_$/{$}",
+	3:  "GET /whoops/{$}",
+	4:  "GET /",
+	5:  "GET /_$/{$}",
+	6:  "GET /login/{$}",
+	7:  "GET /messages/{$}",
+	8:  "GET /messages/_$/{$}",
+	9:  "GET /messages/_$/anon/{$}",
+	10: "GET /my-posts/{$}",
+	11: "GET /my-posts/_$/{$}",
+	12: "GET /post/{slug}/{$}",
+	13: "GET /post/{slug}/_$/{$}",
+	14: "GET /search/{$}",
+	15: "GET /search/_$/{$}",
+	16: "GET /settings/{$}",
+	17: "GET /settings/_$/{$}",
+	18: "GET /user/{name}/{$}",
+	19: "GET /user/{name}/_$/{$}",
+	20: "POST /sign-out/{$}",
+	21: "POST /cause-500-internal-error/{$}",
+	22: "POST /login/submit/{$}",
+	23: "POST /messages/read/{$}",
+	24: "POST /messages/writing/{$}",
+	25: "POST /messages/writing-stopped/{$}",
+	26: "POST /messages/sendmessage/{$}",
+	27: "POST /post/{slug}/send-message/{$}",
+	28: "QUERY /search/paramchange/{$}",
+	29: "POST /settings/save/{$}",
+	30: "POST /settings/close-session/{token}/{$}",
+	31: "POST /settings/close-all-sessions/{$}",
+	32: "GET /static/",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "messages":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 7
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							switch seg3 {
+							case "/":
+								if p3 == "" {
+									return 8
+								}
+							case "anon":
+								if p3 != "" {
+									seg4, p4 := httpserve.CutSegment(p3)
+									if seg4 == "/" {
+										if p4 == "" {
+											return 9
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "my-posts":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 10
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 11
+								}
+							}
+						}
+					}
+				}
+			case "not-found":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 1
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 2
+								}
+							}
+						}
+					}
+				}
+			case "post":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "search":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 14
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 15
+								}
+							}
+						}
+					}
+				}
+			case "settings":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 16
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 17
+								}
+							}
+						}
+					}
+				}
+			case "static":
+				if p1 != "" {
+					if assets {
+						return 32
+					}
+				}
+			case "user":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "whoops":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			}
+			return 4
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "cause-500-internal-error":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 21
+						}
+					}
+				}
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "submit" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 22
+								}
+							}
+						}
+					}
+				}
+			case "messages":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "read":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 23
+								}
+							}
+						}
+					case "sendmessage":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 26
+								}
+							}
+						}
+					case "writing":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 24
+								}
+							}
+						}
+					case "writing-stopped":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 25
+								}
+							}
+						}
+					}
+				}
+			case "post":
+				if p1 != "" {
+					if p1 != "/" {
+						return -1
+					}
+				}
+			case "settings":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "close-all-sessions":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 31
+								}
+							}
+						}
+					case "close-session":
+						if p2 != "" {
+							if p2 != "/" {
+								return -1
+							}
+						}
+					case "save":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 29
+								}
+							}
+						}
+					}
+				}
+			case "sign-out":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 20
+						}
+					}
+				}
+			}
+		}
+	case "QUERY":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			if seg1 == "search" {
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "paramchange" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 28
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   32,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /not-found/{$}")
+		pageError404Handlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /not-found/_$/{$}")
+		pageError404Handlers{s}.GETStream(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /whoops/{$}")
+		pageError500Handlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 6:
+		s.RouteMatched(r, "GET /login/{$}")
+		pageLoginHandlers{s}.GET(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /messages/{$}")
+		pageMessagesHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /messages/_$/{$}")
+		pageMessagesHandlers{s}.GETStream(w, r)
+	case 9:
+		s.RouteMatched(r, "GET /messages/_$/anon/{$}")
+		pageMessagesHandlers{s}.GETStreamAnon(w, r)
+	case 10:
+		s.RouteMatched(r, "GET /my-posts/{$}")
+		pageMyPostsHandlers{s}.GET(w, r)
+	case 11:
+		s.RouteMatched(r, "GET /my-posts/_$/{$}")
+		pageMyPostsHandlers{s}.GETStream(w, r)
+	case 14:
+		s.RouteMatched(r, "GET /search/{$}")
+		pageSearchHandlers{s}.GET(w, r)
+	case 15:
+		s.RouteMatched(r, "GET /search/_$/{$}")
+		pageSearchHandlers{s}.GETStream(w, r)
+	case 16:
+		s.RouteMatched(r, "GET /settings/{$}")
+		pageSettingsHandlers{s}.GET(w, r)
+	case 17:
+		s.RouteMatched(r, "GET /settings/_$/{$}")
+		pageSettingsHandlers{s}.GETStream(w, r)
+	case 20:
+		s.RouteMatched(r, "POST /sign-out/{$}")
+		appHandlers{s}.POSTSignOut(w, r)
+	case 21:
+		s.RouteMatched(r, "POST /cause-500-internal-error/{$}")
+		appHandlers{s}.POSTCause500(w, r)
+	case 22:
+		s.RouteMatched(r, "POST /login/submit/{$}")
+		pageLoginHandlers{s}.POSTSubmit(w, r)
+	case 23:
+		s.RouteMatched(r, "POST /messages/read/{$}")
+		pageMessagesHandlers{s}.POSTRead(w, r)
+	case 24:
+		s.RouteMatched(r, "POST /messages/writing/{$}")
+		pageMessagesHandlers{s}.POSTWriting(w, r)
+	case 25:
+		s.RouteMatched(r, "POST /messages/writing-stopped/{$}")
+		pageMessagesHandlers{s}.POSTWritingStopped(w, r)
+	case 26:
+		s.RouteMatched(r, "POST /messages/sendmessage/{$}")
+		pageMessagesHandlers{s}.POSTSendMessage(w, r)
+	case 28:
+		s.RouteMatched(r, "QUERY /search/paramchange/{$}")
+		pageSearchHandlers{s}.QUERYParamChange(w, r)
+	case 29:
+		s.RouteMatched(r, "POST /settings/save/{$}")
+		pageSettingsHandlers{s}.POSTSave(w, r)
+	case 31:
+		s.RouteMatched(r, "POST /settings/close-all-sessions/{$}")
+		pageSettingsHandlers{s}.POSTCloseAllSessions(w, r)
+	case 32:
+		s.RouteMatched(r, "GET /static/")
+		s.ServeAssets(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 // httpErrFinal writes the error response without rendering PageError500.

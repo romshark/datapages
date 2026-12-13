@@ -607,6 +607,378 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /room/update/{$}",
 		pageRoomHandlers{s}.POSTUpdate)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /not-found/{$}",
+	2:  "GET /",
+	3:  "GET /_$/{$}",
+	4:  "GET /_$/anon/{$}",
+	5:  "GET /log/{$}",
+	6:  "GET /login/{$}",
+	7:  "GET /offline/{$}",
+	8:  "GET /room/{$}",
+	9:  "GET /room/_$/{$}",
+	10: "GET /secret/{$}",
+	11: "GET /sign-out-link/{$}",
+	12: "GET /token/{$}",
+	13: "POST /sign-out/{$}",
+	14: "POST /sign-out-cached/{$}",
+	15: "GET /me/avatar/{$}",
+	16: "GET /terms/{$}",
+	17: "POST /render/{$}",
+	18: "POST /login/submit/{$}",
+	19: "POST /login/submit-inline/{$}",
+	20: "POST /login/submit-cached/{$}",
+	21: "POST /login/notify/{$}",
+	22: "POST /login/broadcast/{$}",
+	23: "POST /login/rename/{$}",
+	24: "POST /room/update/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 3
+						}
+					case "anon":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 4
+								}
+							}
+						}
+					}
+				}
+			case "log":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			case "me":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "avatar" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 15
+								}
+							}
+						}
+					}
+				}
+			case "not-found":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 1
+						}
+					}
+				}
+			case "offline":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			case "room":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 8
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 9
+								}
+							}
+						}
+					}
+				}
+			case "secret":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 10
+						}
+					}
+				}
+			case "sign-out-link":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 11
+						}
+					}
+				}
+			case "terms":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 16
+						}
+					}
+				}
+			case "token":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 12
+						}
+					}
+				}
+			}
+			return 2
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "login":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "broadcast":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 22
+								}
+							}
+						}
+					case "notify":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 21
+								}
+							}
+						}
+					case "rename":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 23
+								}
+							}
+						}
+					case "submit":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 18
+								}
+							}
+						}
+					case "submit-cached":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 20
+								}
+							}
+						}
+					case "submit-inline":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 19
+								}
+							}
+						}
+					}
+				}
+			case "render":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 17
+						}
+					}
+				}
+			case "room":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "update" {
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 24
+								}
+							}
+						}
+					}
+				}
+			case "sign-out":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 13
+						}
+					}
+				}
+			case "sign-out-cached":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 14
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /not-found/{$}")
+		pageError404Handlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /_$/anon/{$}")
+		pageIndexHandlers{s}.GETStreamAnon(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /log/{$}")
+		pageLogHandlers{s}.GET(w, r)
+	case 6:
+		s.RouteMatched(r, "GET /login/{$}")
+		pageLoginHandlers{s}.GET(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /offline/{$}")
+		pageOfflineHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /room/{$}")
+		pageRoomHandlers{s}.GET(w, r)
+	case 9:
+		s.RouteMatched(r, "GET /room/_$/{$}")
+		pageRoomHandlers{s}.GETStream(w, r)
+	case 10:
+		s.RouteMatched(r, "GET /secret/{$}")
+		pageSecretHandlers{s}.GET(w, r)
+	case 11:
+		s.RouteMatched(r, "GET /sign-out-link/{$}")
+		pageSignOutLinkHandlers{s}.GET(w, r)
+	case 12:
+		s.RouteMatched(r, "GET /token/{$}")
+		pageTokenHandlers{s}.GET(w, r)
+	case 13:
+		s.RouteMatched(r, "POST /sign-out/{$}")
+		appHandlers{s}.POSTSignOut(w, r)
+	case 14:
+		s.RouteMatched(r, "POST /sign-out-cached/{$}")
+		appHandlers{s}.POSTSignOutCached(w, r)
+	case 15:
+		s.RouteMatched(r, "GET /me/avatar/{$}")
+		appHandlers{s}.GETAvatar(w, r)
+	case 16:
+		s.RouteMatched(r, "GET /terms/{$}")
+		appHandlers{s}.GETTerms(w, r)
+	case 17:
+		s.RouteMatched(r, "POST /render/{$}")
+		pageIndexHandlers{s}.POSTRender(w, r)
+	case 18:
+		s.RouteMatched(r, "POST /login/submit/{$}")
+		pageLoginHandlers{s}.POSTSubmit(w, r)
+	case 19:
+		s.RouteMatched(r, "POST /login/submit-inline/{$}")
+		pageLoginHandlers{s}.POSTSubmitInline(w, r)
+	case 20:
+		s.RouteMatched(r, "POST /login/submit-cached/{$}")
+		pageLoginHandlers{s}.POSTSubmitCached(w, r)
+	case 21:
+		s.RouteMatched(r, "POST /login/notify/{$}")
+		pageLoginHandlers{s}.POSTNotify(w, r)
+	case 22:
+		s.RouteMatched(r, "POST /login/broadcast/{$}")
+		pageLoginHandlers{s}.POSTBroadcast(w, r)
+	case 23:
+		s.RouteMatched(r, "POST /login/rename/{$}")
+		pageLoginHandlers{s}.POSTRename(w, r)
+	case 24:
+		s.RouteMatched(r, "POST /room/update/{$}")
+		pageRoomHandlers{s}.POSTUpdate(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 // httpErr404 reports an error of PageError404.GET.

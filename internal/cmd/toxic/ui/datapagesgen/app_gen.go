@@ -483,6 +483,253 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"POST /delete-preset/{$}",
 		pageIndexHandlers{s}.POSTDeletePreset)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1:  "GET /",
+	2:  "GET /_$/{$}",
+	3:  "POST /show/{$}",
+	4:  "POST /filter/{$}",
+	5:  "POST /mode/{$}",
+	6:  "POST /value/{$}",
+	7:  "POST /unit/{$}",
+	8:  "POST /clear/{$}",
+	9:  "POST /reset-data-caps/{$}",
+	10: "POST /save/{$}",
+	11: "POST /reload/{$}",
+	12: "POST /apply-preset/{$}",
+	13: "POST /preset-draft/{$}",
+	14: "POST /create-preset/{$}",
+	15: "POST /delete-preset/{$}",
+	16: "GET /static/",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "_$":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 2
+						}
+					}
+				}
+			case "static":
+				if p1 != "" {
+					if assets {
+						return 16
+					}
+				}
+			}
+			return 1
+		}
+	case "POST":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "apply-preset":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 12
+						}
+					}
+				}
+			case "clear":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 8
+						}
+					}
+				}
+			case "create-preset":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 14
+						}
+					}
+				}
+			case "delete-preset":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 15
+						}
+					}
+				}
+			case "filter":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 4
+						}
+					}
+				}
+			case "mode":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 5
+						}
+					}
+				}
+			case "preset-draft":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 13
+						}
+					}
+				}
+			case "reload":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 11
+						}
+					}
+				}
+			case "reset-data-caps":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 9
+						}
+					}
+				}
+			case "save":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 10
+						}
+					}
+				}
+			case "show":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "unit":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			case "value":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 6
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   16,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /_$/{$}")
+		pageIndexHandlers{s}.GETStream(w, r)
+	case 3:
+		s.RouteMatched(r, "POST /show/{$}")
+		pageIndexHandlers{s}.POSTShow(w, r)
+	case 4:
+		s.RouteMatched(r, "POST /filter/{$}")
+		pageIndexHandlers{s}.POSTFilter(w, r)
+	case 5:
+		s.RouteMatched(r, "POST /mode/{$}")
+		pageIndexHandlers{s}.POSTMode(w, r)
+	case 6:
+		s.RouteMatched(r, "POST /value/{$}")
+		pageIndexHandlers{s}.POSTValue(w, r)
+	case 7:
+		s.RouteMatched(r, "POST /unit/{$}")
+		pageIndexHandlers{s}.POSTUnit(w, r)
+	case 8:
+		s.RouteMatched(r, "POST /clear/{$}")
+		pageIndexHandlers{s}.POSTClear(w, r)
+	case 9:
+		s.RouteMatched(r, "POST /reset-data-caps/{$}")
+		pageIndexHandlers{s}.POSTResetDataCaps(w, r)
+	case 10:
+		s.RouteMatched(r, "POST /save/{$}")
+		pageIndexHandlers{s}.POSTSave(w, r)
+	case 11:
+		s.RouteMatched(r, "POST /reload/{$}")
+		pageIndexHandlers{s}.POSTReload(w, r)
+	case 12:
+		s.RouteMatched(r, "POST /apply-preset/{$}")
+		pageIndexHandlers{s}.POSTApplyPreset(w, r)
+	case 13:
+		s.RouteMatched(r, "POST /preset-draft/{$}")
+		pageIndexHandlers{s}.POSTPresetDraft(w, r)
+	case 14:
+		s.RouteMatched(r, "POST /create-preset/{$}")
+		pageIndexHandlers{s}.POSTCreatePreset(w, r)
+	case 15:
+		s.RouteMatched(r, "POST /delete-preset/{$}")
+		pageIndexHandlers{s}.POSTDeletePreset(w, r)
+	case 16:
+		s.RouteMatched(r, "GET /static/")
+		s.ServeAssets(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

@@ -35,6 +35,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/tools/cover"
 
+	"github.com/romshark/datapages/internal/experiment"
 	"github.com/romshark/datapages/internal/generator"
 	"github.com/romshark/datapages/internal/parser"
 	"github.com/romshark/datapages/internal/serverscan"
@@ -96,29 +97,39 @@ func runCase(t *testing.T, name string) {
 
 	apps := requireGeneratedIsCurrent(t, name)
 
-	profile := filepath.Join(t.TempDir(), "cover.out")
-	args := []string{
-		"test", "-count=1",
-		"-coverpkg=" + coverPkgs(apps), "-coverprofile=" + profile, "./...",
-	}
-	if !opts.NoRace {
-		args = append(args, "-race")
-	}
-	// A case that hangs must time out before the runner does.
-	// Otherwise the runner exits first, without the output that names the hung test,
-	// and the case keeps running. The case gets 1/2 of the time left. -timeout counts
-	// from the start of each test binary, and the other 1/2 covers the build before it.
-	// From an empty build cache, the cases took 125s to build on an
-	// Apple M4 Pro, 14 at a time.
-	if deadline, ok := t.Deadline(); ok {
-		args = append(args, "-timeout="+(time.Until(deadline)/2).String())
-	}
-	cmd := exec.Command("go", args...)
-	cmd.Dir = name
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, "%s", strings.TrimSpace(string(out)))
+	// The empty value overrides a DATAPAGES_EXPERIMENT set in the shell.
+	for _, exp := range []string{"", experiment.NameRouter} {
+		profile := filepath.Join(t.TempDir(), "cover.out")
+		args := []string{
+			"test", "-count=1",
+			"-coverpkg=" + coverPkgs(apps), "-coverprofile=" + profile, "./...",
+		}
+		if !opts.NoRace {
+			args = append(args, "-race")
+		}
+		if exp == experiment.NameRouter {
+			// The router compares each route it serves with the route of
+			// net/http.ServeMux and exits on a difference.
+			args = append(args, "-tags=datapages_routecheck")
+		}
+		// A case that hangs must time out before the runner does.
+		// Otherwise the runner exits first, without the output that names the hung test,
+		// and the case keeps running. Each run gets 1/2 of the time left. -timeout
+		// counts from the start of each test binary, and the other 1/2 covers the build
+		// before it. From an empty build cache, the cases took 125s to build,
+		// 14 at a time.
+		if deadline, ok := t.Deadline(); ok {
+			args = append(args, "-timeout="+(time.Until(deadline)/2).String())
+		}
+		cmd := exec.Command("go", args...)
+		cmd.Dir = name
+		cmd.Env = append(os.Environ(), experiment.EnvVar+"="+exp)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s=%s\n%s",
+			experiment.EnvVar, exp, strings.TrimSpace(string(out)))
 
-	coverage.add(t, name, profile)
+		coverage.add(t, name, profile)
+	}
 }
 
 func readCaseOptions(t *testing.T, name string) caseOptions {
@@ -252,17 +263,18 @@ func readTree(t *testing.T, dir string) map[string]string {
 
 // coverage accumulates the coverage profiles of the acceptance cases.
 var coverage = coverageSet{
-	cases: map[string][]cover.ProfileBlock{},
+	cases: map[string]map[string]cover.ProfileBlock{},
 	all:   map[string]cover.ProfileBlock{},
 }
 
 type coverageSet struct {
 	lock sync.Mutex
-	// cases holds the blocks of the generated code of each case.
-	cases map[string][]cover.ProfileBlock
+	// cases holds the blocks of the generated code of each case by location,
+	// summed over its runs.
+	cases map[string]map[string]cover.ProfileBlock
 	// all holds every block of every case by its location in the profile,
-	// "<import path>/<file>:startLine.col,endLine.col". The cases share the
-	// blocks of [importedPkgs].
+	// "<import path>/<file>:startLine.col,endLine.col".
+	// The cases share the blocks of [importedPkgs].
 	all map[string]cover.ProfileBlock
 }
 
@@ -275,21 +287,26 @@ func (c *coverageSet) add(t *testing.T, name, profile string) {
 
 	c.lock.Lock()
 	defer c.lock.Unlock()
-	var generated []cover.ProfileBlock
+	generated := c.cases[name]
+	if generated == nil {
+		generated = map[string]cover.ProfileBlock{}
+		c.cases[name] = generated
+	}
 	for _, p := range profiles {
 		// The generated packages are the only ones of -coverpkg in the case module.
 		isGenerated := strings.HasPrefix(p.FileName, modulePath(name)+"/")
 		for _, b := range p.Blocks {
-			if isGenerated {
-				generated = append(generated, b)
-			}
 			location := fmt.Sprintf("%s:%d.%d,%d.%d",
 				p.FileName, b.StartLine, b.StartCol, b.EndLine, b.EndCol)
+			if isGenerated {
+				g := b
+				g.Count += generated[location].Count
+				generated[location] = g
+			}
 			b.Count += c.all[location].Count
 			c.all[location] = b
 		}
 	}
-	c.cases[name] = generated
 }
 
 // report prints coverage of the generated code per case and in total,

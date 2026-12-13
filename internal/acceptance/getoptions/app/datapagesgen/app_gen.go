@@ -226,6 +226,162 @@ func setupHandlers(s *Server) {
 	s.Mux().HandleFunc(
 		"GET /no-refresh/_$/{$}",
 		pageNoRefreshHandlers{s}.GETStream)
+	if s.Experiment().Router {
+		s.SetRouter(s.serveRoute, routeTable)
+	}
+}
+
+// routePatterns holds the pattern of each route by number.
+var routePatterns = [...]string{
+	1: "GET /background/{$}",
+	2: "GET /background/_$/{$}",
+	3: "GET /gone/{$}",
+	4: "GET /",
+	5: "GET /live/{$}",
+	6: "GET /live/_$/{$}",
+	7: "GET /maybe/{$}",
+	8: "GET /no-refresh/{$}",
+	9: "GET /no-refresh/_$/{$}",
+}
+
+// matchRoute returns the route without wildcards net/http.ServeMux
+// matches to method and the escaped path p0, 0 if it matches none, or -1
+// if it may match a route with wildcards. It skips the route of the assets
+// unless assets is set.
+func matchRoute(method, p0 string, assets bool) int {
+	switch method {
+	case "GET", "HEAD":
+		if p0 != "" {
+			seg1, p1 := httpserve.CutSegment(p0)
+			switch seg1 {
+			case "background":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 1
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 2
+								}
+							}
+						}
+					}
+				}
+			case "gone":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 3
+						}
+					}
+				}
+			case "live":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 5
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 6
+								}
+							}
+						}
+					}
+				}
+			case "maybe":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					if seg2 == "/" {
+						if p2 == "" {
+							return 7
+						}
+					}
+				}
+			case "no-refresh":
+				if p1 != "" {
+					seg2, p2 := httpserve.CutSegment(p1)
+					switch seg2 {
+					case "/":
+						if p2 == "" {
+							return 8
+						}
+					case "_$":
+						if p2 != "" {
+							seg3, p3 := httpserve.CutSegment(p2)
+							if seg3 == "/" {
+								if p3 == "" {
+									return 9
+								}
+							}
+						}
+					}
+				}
+			}
+			return 4
+		}
+	}
+	return 0
+}
+
+var routeTable = httpserve.RouteTable{
+	Patterns: routePatterns[:],
+	Assets:   0,
+	Match:    matchRoute,
+}
+
+// serveRoute serves r as net/http.ServeMux would. It passes r to the mux
+// unless the mux would serve it with a route without wildcards.
+// setupHandlers installs it when DATAPAGES_EXPERIMENT lists router.
+func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.EscapedPath()
+	route := matchRoute(r.Method, p, s.ServesAssets())
+	if route > 0 && !s.ServesRoute(r, p, route) {
+		route = 0
+	}
+	switch route {
+	case 1:
+		s.RouteMatched(r, "GET /background/{$}")
+		pageBackgroundHandlers{s}.GET(w, r)
+	case 2:
+		s.RouteMatched(r, "GET /background/_$/{$}")
+		pageBackgroundHandlers{s}.GETStream(w, r)
+	case 3:
+		s.RouteMatched(r, "GET /gone/{$}")
+		pageGoneHandlers{s}.GET(w, r)
+	case 4:
+		s.RouteMatched(r, "GET /")
+		pageIndexHandlers{s}.GET(w, r)
+	case 5:
+		s.RouteMatched(r, "GET /live/{$}")
+		pageLiveHandlers{s}.GET(w, r)
+	case 6:
+		s.RouteMatched(r, "GET /live/_$/{$}")
+		pageLiveHandlers{s}.GETStream(w, r)
+	case 7:
+		s.RouteMatched(r, "GET /maybe/{$}")
+		pageMaybeHandlers{s}.GET(w, r)
+	case 8:
+		s.RouteMatched(r, "GET /no-refresh/{$}")
+		pageNoRefreshHandlers{s}.GET(w, r)
+	case 9:
+		s.RouteMatched(r, "GET /no-refresh/_$/{$}")
+		pageNoRefreshHandlers{s}.GETStream(w, r)
+	default:
+		s.ServeWithMux(w, r)
+	}
 }
 
 func (s *Server) httpErrIntern(

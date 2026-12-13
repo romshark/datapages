@@ -1113,6 +1113,27 @@ Generated asset URLs do not contain a content hash. A client may reuse an asset 
 
 An asset response ends early when its client accepts no more of the file for the time `datapages.WithFileSendTimeout` sets, as the response of a [`datapages.File`](#return-value-datapagesfile) does.
 
+## Experiments
+
+`DATAPAGES_EXPERIMENT` enables experiments as `GOEXPERIMENT` does for Go. It takes a comma-separated list, as in `DATAPAGES_EXPERIMENT=router`. `datapages.NewServer` fails on an unknown name, and the server logs a warning at startup while an experiment is on. Generated code contains every experiment. An experiment may change or disappear in any release.
+
+| Name | Effect |
+| ---- | ------ |
+| [`router`](#experiment-router) | Serves the routes without wildcards with a generated router. |
+
+### Experiment `router`
+
+A router generated from the application's routes serves the requests `net/http.ServeMux` would serve with a route without wildcards, using less CPU time and memory. It passes every other request to the mux, such as one to a route with wildcards or one the mux redirects or answers with `404` or `405`. Responses, `r.Pattern` and `r.PathValue` don't change.
+
+The mux also gets a request that a `ServeMux` in front of the server routed with a pattern with wildcards. Only the mux replaces the path values of that pattern.
+
+The mux routes every request when:
+
+- `Mux()` is called after `datapages.NewServer`. The router doesn't know the routes registered from then on. The server logs a warning on the first call.
+- `GODEBUG=httpmuxgo121=1` is set. The server logs a warning at startup.
+
+In dev mode the server compares each route the router serves with the route of the mux and logs an error on a difference.
+
 ## Linting
 
 `datapages lint` reports application model errors without generating code. It applies the same rules as `datapages gen`.

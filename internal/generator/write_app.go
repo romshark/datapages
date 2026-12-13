@@ -66,6 +66,7 @@ func (w *Writer) WriteApp(pkgName string, m *model.App) {
 	}
 	w.writeStateRuntime(m, appPkg)
 	w.writeSetupHandlers(m)
+	w.writeRouter(m)
 	w.writeAppErrHelpers(m)
 	if w.usage.files {
 		w.writeHTTPErrFile(m)
@@ -1397,6 +1398,9 @@ func (w *Writer) writeSetupHandlers(m *model.App) {
 		w.Raw("\",\n")
 		w.Rawf("\t\t%s{s}.%s)\n", handlerRecvType(r.Owner), r.Handler)
 	}
+	w.Line(1, "if s.Experiment().Router {")
+	w.Line(2, "s.SetRouter(s.serveRoute, routeTable)")
+	w.Line(1, "}")
 	w.Line(0, "}")
 }
 
