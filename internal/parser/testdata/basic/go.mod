@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/romshark/datapages v0.11.8
+	github.com/romshark/datapages v0.11.9
 )
 
 require (

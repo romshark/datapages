@@ -7,10 +7,10 @@ replace github.com/romshark/datapages => ../../
 // Required by Datapages
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/romshark/datapages v0.11.8
+	github.com/romshark/datapages v0.11.9
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 )
 
 require (
