@@ -9,7 +9,7 @@ require (
 	github.com/cvilsmeier/sqinn-go/v2 v2.1.10
 	github.com/romshark/datapages v0.11.8
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 )
 
 require (
