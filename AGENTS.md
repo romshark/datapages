@@ -70,7 +70,7 @@ Public, imported by application or generated code:
 
 - root package `datapages` (`datapages.go`) - the handler types (`SSE`, `Session`, `NewSession`, `Redirect`, `Component`) and the HTTP error sentinels. `options.go` holds the server options of the root package: `ServerOption` values fill a `ServerConfig` that `httpserve.NewCore` reads. The others are `offline.WithServiceWorker` and the generated `WithOffline`, which passes it the route of `PageOffline`.
 - `cmd/datapages/` - the shipped binary.
-- `modules/` - pluggable modules: assetcompress, csrf, messaging, offline, sessions.
+- `modules/` - pluggable modules: assetcompress, csrf, http3, messaging, offline, sessions.
 - `runtime/` - what generated code imports:
   - `httpserve` - the generated server core: listener, routes, middleware, logging, shutdown, redirects, request checks, assets, HTML and SSE responses, response compression.
   - `auth` - session cookie, the record behind it and the CSRF check. Generic over the application's session data.
@@ -108,6 +108,7 @@ Where code goes:
 - `datapages.NewServer` is generic over the app type, the session data type and the generated `Server`. Generated code contributes the `Init` method satisfying `datapages.ServerInitializer`, which is where `httpserve.NewCore` is called: the root package cannot import `runtime/`, since `runtime/httpserve` imports the root package.
 - An option that needs per-app constants carries only what the caller has and lets `Init` apply the rest: `WithAssets` carries the `embed.FS`, the generated code supplies the subdirectory, the URL prefix and the dev-mode path from the app package.
 - `modules/assetcompress` imports the root package for `datapages.Coding`, which keeps the root package from importing it. `WithAssetsCompression` therefore takes the 1-method `datapages.AssetsCompressor` interface, and `runtime/httpserve` creates the default compressor.
+- Only `modules/http3` imports quic-go, which keeps it out of applications without HTTP/3. `WithHTTP3` therefore takes the `datapages.HTTP3Server` interface. `runtime/httpserve` binds the UDP port, loads the certificate and sets `Alt-Svc`.
 
 # Dependencies
 

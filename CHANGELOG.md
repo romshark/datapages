@@ -8,6 +8,12 @@ Releases up to v0.10.0 have their notes on
 
 ## [Unreleased]
 
+### Added
+
+#### Runtime and modules
+
+- Serve HTTP/3 with `datapages.WithHTTP3` and `modules/http3`. `ListenAndServeTLS` serves it over UDP on its port and announces it with `Alt-Svc`. `ListenAndServe` rejects the option. Only applications that import the module compile its dependency, [quic-go](https://github.com/quic-go/quic-go).
+
 ## [0.11.9] - 2026-12-09
 
 Fix `data-bind` on Web Components defined after Datastar starts.

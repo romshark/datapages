@@ -50,6 +50,7 @@ Options of the process:
 | Option | Default | Sets |
 | ------ | ------- | ---- |
 | [`WithHTTPServer`](https://pkg.go.dev/github.com/romshark/datapages#WithHTTPServer) | see [HTTP server](#http-server) | The `net/http` server with its timeouts and `TLSConfig` |
+| [`WithHTTP3`](https://pkg.go.dev/github.com/romshark/datapages#WithHTTP3) | none | HTTP/3, see [Serve HTTP/3](#serve-http3) |
 | [`WithShutdownTimeout`](https://pkg.go.dev/github.com/romshark/datapages#WithShutdownTimeout) | 10s | How long shutdown waits for requests and `StreamClose` hooks |
 | [`WithBuildID`](https://pkg.go.dev/github.com/romshark/datapages#WithBuildID) | hash of the executable | The ID that makes pages of another build reload |
 | [`WithLogger`](https://pkg.go.dev/github.com/romshark/datapages#WithLogger) | JSON on stderr, level INFO | The logger of the server |
@@ -240,6 +241,27 @@ In front of the process, a reverse proxy or a load balancer terminates TLS and f
 Serve browsers over HTTP/2. Over HTTP/1.1, a browser opens at most 6 connections to 1 host, and each open stream holds 1 of them. Over HTTP/2, the streams and requests of a browser share 1 connection. `ListenAndServeTLS` negotiates HTTP/2. Behind a proxy, enable HTTP/2 between the browser and the proxy.
 
 The offline service worker runs only on HTTPS or `localhost`. See [Use TLS](13-security.md#use-tls) for HSTS and the cookie attributes.
+
+## Serve HTTP/3
+
+When the process terminates TLS, add [`modules/http3`](https://pkg.go.dev/github.com/romshark/datapages/modules/http3). `ListenAndServe` rejects it, so add it only with a certificate:
+
+```go title="cmd/server/main.go"
+if os.Getenv("PATH_TLS_CERT") != "" {
+	h3, err := http3.New(http3.Config{})
+	if err != nil {
+		slog.Error("creating HTTP/3 server", slog.Any("err", err))
+		os.Exit(1)
+	}
+	opts = append(opts, datapages.WithHTTP3(h3))
+}
+```
+
+`ListenAndServeTLS` then also serves HTTP/3 over UDP on its port and announces it with `Alt-Svc`. Browsers that can't reach the UDP port stay on HTTP/1.1 or HTTP/2.
+
+- Open the UDP port. If a load balancer maps another public port to it, set `http3.Config.Port`.
+- On Linux, raise the UDP buffer sizes as [quic-go recommends](https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes). quic-go otherwise logs a warning through the `log` package.
+- [quic-go](https://github.com/quic-go/quic-go) adds about 3.5 MB to the binary. Apps that don't import `modules/http3` don't include it.
 
 ## Run behind a reverse proxy
 

@@ -3,6 +3,7 @@ package httpserve
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"html"
@@ -76,6 +77,7 @@ type Core struct {
 
 	httpServer          *http.Server
 	metricsServer       *http.Server
+	http3               datapages.HTTP3Server
 	mux                 *http.ServeMux
 	handler             http.Handler
 	logger              *slog.Logger
@@ -111,6 +113,10 @@ type Core struct {
 	lockListen sync.Mutex
 	addr       string
 	enabledTLS bool
+
+	// altSvc is set on responses over TCP once HTTP/3 listens.
+	// Responses share the slice, and its capacity of 1 makes an append copy it.
+	altSvc atomic.Pointer[[]string]
 
 	// maxStateInstances is the limit [Core.ReserveStateInstance] enforces.
 	// A server built without [datapages.WithStateConfig] uses
@@ -154,6 +160,7 @@ func NewCore(cfg datapages.ServerConfig, assetsURLPrefix string) (*Core, error) 
 		cspNonce:            cfg.CSPNonce,
 		logger:              cfg.Logger,
 		httpServer:          cfg.HTTPServer,
+		http3:               cfg.HTTP3,
 		bodySizeLimit:       cfg.BodySizeLimit,
 		shutdownTimeout:     cfg.ShutdownTimeout,
 		fileSendTimeout:     cfg.FileSendTimeout,
@@ -825,6 +832,9 @@ func (c *Core) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if altSvc := c.altSvc.Load(); altSvc != nil && r.ProtoMajor < 3 {
+		w.Header()["Alt-Svc"] = *altSvc
+	}
 
 	c.handler.ServeHTTP(&tracked{ResponseWriter: w, sendTimeout: c.fileSendTimeout}, r)
 }
@@ -846,8 +856,12 @@ func WildcardPathValue(r *http.Request, name string) string {
 // ListenAndServe starts the HTTP server.
 //
 // The provided context controls graceful shutdown.
+// It fails when HTTP/3 is configured, which requires TLS.
 func (c *Core) ListenAndServe(ctx context.Context, addr string) error {
-	return c.listenAndServe(ctx, addr, false, func(ln net.Listener) error {
+	if c.http3 != nil {
+		return errors.New("HTTP/3 requires ListenAndServeTLS")
+	}
+	return c.listenAndServe(ctx, addr, false, nil, func(ln net.Listener) error {
 		c.logger.Info("listening HTTP",
 			slog.String("addr", c.Addr()),
 			slog.String("build", c.buildID))
@@ -857,10 +871,18 @@ func (c *Core) ListenAndServe(ctx context.Context, addr string) error {
 
 // ListenAndServeTLS acts identically to [Core.ListenAndServe],
 // except that it expects HTTPS connections.
+// With [datapages.WithHTTP3], it also serves HTTP/3 over UDP on the same port.
 func (c *Core) ListenAndServeTLS(
 	ctx context.Context, addr, certFile, keyFile string,
 ) error {
-	return c.listenAndServe(ctx, addr, true, func(ln net.Listener) error {
+	var quicTLS *tls.Config
+	if c.http3 != nil {
+		var err error
+		if quicTLS, err = c.quicTLSConfig(certFile, keyFile); err != nil {
+			return fmt.Errorf("loading HTTP/3 certificate: %w", err)
+		}
+	}
+	return c.listenAndServe(ctx, addr, true, quicTLS, func(ln net.Listener) error {
 		c.logger.Info("listening HTTP",
 			slog.String("addr", c.Addr()),
 			slog.String("build", c.buildID),
@@ -870,8 +892,29 @@ func (c *Core) ListenAndServeTLS(
 	})
 }
 
+// quicTLSConfig builds the TLS config the way [http.Server.ServeTLS] does.
+func (c *Core) quicTLSConfig(certFile, keyFile string) (*tls.Config, error) {
+	conf := new(tls.Config)
+	if c.httpServer.TLSConfig != nil {
+		conf = c.httpServer.TLSConfig.Clone()
+	}
+	hasCert := len(conf.Certificates) > 0 || conf.GetCertificate != nil ||
+		conf.GetConfigForClient != nil
+	if hasCert && certFile == "" && keyFile == "" {
+		return conf, nil
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	conf.Certificates = []tls.Certificate{cert}
+	return conf, nil
+}
+
+// listenAndServe also serves HTTP/3 when quicTLS is set.
 func (c *Core) listenAndServe(
-	ctx context.Context, addr string, tls bool, serve func(net.Listener) error,
+	ctx context.Context, addr string, useTLS bool, quicTLS *tls.Config,
+	serve func(net.Listener) error,
 ) error {
 	if datapages.IsDevMode() {
 		// Assets come from the source tree here,
@@ -888,8 +931,20 @@ func (c *Core) listenAndServe(
 		return fmt.Errorf("listening on %s: %w", addr, err)
 	}
 	boundAddr := ln.Addr().String()
+	var udp net.PacketConn
+	if quicTLS != nil {
+		// boundAddr, not addr, which with port 0 would get another port.
+		if udp, err = net.ListenPacket("udp", boundAddr); err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("listening on UDP %s: %w", boundAddr, err)
+		}
+		// Kept open until Shutdown returns, since draining connections write to it.
+		defer func() { _ = udp.Close() }()
+		altSvc := []string{c.http3.AltSvc(udp.LocalAddr().(*net.UDPAddr).Port)}
+		c.altSvc.Store(&altSvc)
+	}
 	c.lockListen.Lock()
-	c.addr, c.enabledTLS = boundAddr, tls
+	c.addr, c.enabledTLS = boundAddr, useTLS
 	c.lockListen.Unlock()
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -917,6 +972,18 @@ func (c *Core) listenAndServe(
 		}
 		return nil
 	})
+
+	if udp != nil {
+		g.Go(func() error {
+			c.logger.Info("listening HTTP/3",
+				slog.String("addr", udp.LocalAddr().String()))
+			err := c.http3.Serve(udp, c.httpServer, quicTLS, c.logger)
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("HTTP/3 server failed: %w", err)
+			}
+			return nil
+		})
+	}
 
 	// Metrics server
 	if c.metricsServer != nil {
@@ -969,6 +1036,12 @@ func (c *Core) Shutdown(ctx context.Context) error {
 		// Canceled even when runCancel is nil. listenAndServe checks it.
 		c.cancelShutdown()
 	})
+	// Drain HTTP/3 and TCP concurrently.
+	var http3Err error
+	var wg sync.WaitGroup
+	if c.http3 != nil {
+		wg.Go(func() { http3Err = c.http3.Shutdown(ctx) })
+	}
 	var errs []error
 	if c.metricsServer != nil {
 		if err := c.metricsServer.Shutdown(ctx); err != nil {
@@ -977,6 +1050,10 @@ func (c *Core) Shutdown(ctx context.Context) error {
 	}
 	if err := c.httpServer.Shutdown(ctx); err != nil {
 		errs = append(errs, err)
+	}
+	wg.Wait()
+	if http3Err != nil {
+		errs = append(errs, fmt.Errorf("HTTP/3: %w", http3Err))
 	}
 	return errors.Join(errs...)
 }

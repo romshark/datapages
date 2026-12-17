@@ -78,6 +78,8 @@ s.ListenAndServe(ctx, "localhost:8080")
 s.ListenAndServeTLS(ctx, "localhost:8443", certPath, keyPath)
 ```
 
+`datapages.WithHTTP3(h3)`, with `h3` from `http3.New(http3.Config{})` of `modules/http3`, adds HTTP/3 on the port of `ListenAndServeTLS`. Use it when the server terminates TLS itself and serves browsers on lossy networks, such as mobile. Over HTTP/2, a lost packet stalls every stream and action of the connection until it is resent. Over HTTP/3, it stalls only its own stream. Skip it behind a proxy that terminates TLS, which should serve HTTP/3 instead, for loopback clients and where UDP is blocked. `ListenAndServe` rejects the option, so add it only with a certificate.
+
 ## Static assets
 
 An `embed.FS` in the app package enables file serving. Its doc comment defines the URL prefix. Its directive defines the source directory.

@@ -1,11 +1,14 @@
 package datapages
 
 import (
+	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"embed"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -47,6 +50,9 @@ type ServerConfig struct {
 
 	// HTTPServer serves the application. Its Addr and Handler are always overwritten.
 	HTTPServer *http.Server
+
+	// HTTP3 is what [WithHTTP3] carries.
+	HTTP3 HTTP3Server
 
 	// Prometheus is what [WithPrometheus] recorded, nil when it was not given.
 	// The metrics endpoint is built from it when the server is.
@@ -306,6 +312,39 @@ func checkMiddleware(middleware []func(http.Handler) http.Handler) error {
 func WithHTTPServer(server *http.Server) ServerOption {
 	return func(c *ServerConfig) error {
 		c.HTTPServer = server
+		return nil
+	}
+}
+
+// HTTP3Server serves HTTP/3 for [WithHTTP3].
+// [github.com/romshark/datapages/modules/http3.New] returns one.
+type HTTP3Server interface {
+	// Serve serves srv.Handler on conn until Shutdown, then returns
+	// [http.ErrServerClosed]. It applies the timeouts and header limit of srv
+	// and the values of srv.BaseContext(nil). The caller closes conn.
+	Serve(
+		conn net.PacketConn, srv *http.Server, tlsConf *tls.Config,
+		logger *slog.Logger,
+	) error
+
+	// Shutdown stops Serve and waits for active requests until ctx ends.
+	// It may be called before Serve and more than once.
+	Shutdown(ctx context.Context) error
+
+	// AltSvc returns the Alt-Svc value announcing HTTP/3 on port.
+	AltSvc(port int) string
+}
+
+// WithHTTP3 serves HTTP/3 with s, usually from
+// [github.com/romshark/datapages/modules/http3.New]. ListenAndServeTLS
+// listens on UDP at its TCP port and announces it with Alt-Svc.
+// ListenAndServe returns an error because HTTP/3 requires TLS.
+func WithHTTP3(s HTTP3Server) ServerOption {
+	return func(c *ServerConfig) error {
+		if s == nil {
+			return errors.New("WithHTTP3: nil server")
+		}
+		c.HTTP3 = s
 		return nil
 	}
 }
