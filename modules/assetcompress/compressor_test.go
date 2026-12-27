@@ -502,7 +502,7 @@ func TestHandlerZstdLevels(t *testing.T) {
 		})
 		h := withETag(`"base"`, newHandler(c, http.FS(assetFiles()), nil))
 		w := get(t, h, http.MethodGet, "/style.css", "zstd", nil)
-		require.Equal(t, `W/"base.zstd10"`, w.Header().Get("Etag"), "level %d", level)
+		require.Equal(t, `W/"base.zstd18"`, w.Header().Get("Etag"), "level %d", level)
 		assetcompress.WaitBackground(c)
 	}
 	require.Equal(t, int64(1), store.puts.Load(), "copies of levels 19 and 22")
@@ -1236,6 +1236,10 @@ func BenchmarkPrecompress(b *testing.B) {
 			}},
 			{"zstd10", assetcompress.Config{
 				Codings: []datapages.Coding{datapages.CodingZstd},
+			}},
+			{"zstd18", assetcompress.Config{
+				Codings: []datapages.Coding{datapages.CodingZstd},
+				Levels:  assetcompress.Levels{ZstdLevel: 18},
 			}},
 			{"gzip9", assetcompress.Config{
 				Codings: []datapages.Coding{datapages.CodingGzip},

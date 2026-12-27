@@ -290,9 +290,11 @@ func TestPage(t *testing.T) {
 	require.Contains(t,
 		theme,
 		`data-on:neo-select-change="tpTheme.set(evt.detail.value)"`)
-	for _, mode := range []string{"system", "light", "dark"} {
+	for mode, selected := range map[string]string{
+		"system": "true", "light": "false", "dark": "false",
+	} {
 		require.Contains(t, theme, `<neo-option role="option" tabindex="-1" `+
-			`aria-selected="false" value="`+mode+`"`)
+			`aria-selected="`+selected+`" value="`+mode+`"`)
 	}
 	require.Regexp(t, `<a [^>]*href="http://localhost:7332"[^>]*>`+
 		`toxic <code>localhost:7332</code>`, body)

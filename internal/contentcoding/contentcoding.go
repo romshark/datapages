@@ -91,7 +91,7 @@ func NewZstd(level, window int) *Coding {
 }
 
 // ZstdLevel returns the lowest level that compresses like level, since
-// klauspost/compress maps the levels 1 to 22 onto 4 encoder levels.
+// klauspost/compress maps the levels 1 to 22 onto 5 encoder levels.
 func ZstdLevel(level int) int {
 	want := zstd.EncoderLevelFromZstd(level)
 	for l := 1; l < level; l++ {

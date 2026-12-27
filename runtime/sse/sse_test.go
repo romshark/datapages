@@ -1249,6 +1249,7 @@ func BenchmarkReRender(b *testing.B) {
 			{"gzip", "gzip", nil},
 			{"zstd-4MiB", "zstd", &datapages.SSECompressionConfig{ZstdWindow: 4 << 20}},
 			{"zstd-level10", "zstd", &datapages.SSECompressionConfig{ZstdLevel: 10}},
+			{"zstd-level18", "zstd", &datapages.SSECompressionConfig{ZstdLevel: 18}},
 			{"br-quality9", "br", &datapages.SSECompressionConfig{BrotliQuality: 9}},
 			{"low-memory", browser, &lowMemory},
 			{"low-memory-br", "br", &lowMemory},

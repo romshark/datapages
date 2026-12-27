@@ -84,8 +84,9 @@ type Config struct {
 
 // Levels sets a level per coding.
 type Levels struct {
-	// ZstdLevel ranges from 1 to 22. Levels other than 1, 3, 6 and 10 use the
+	// ZstdLevel ranges from 1 to 22. Levels other than 1, 3, 6, 10 and 18 use the
 	// nearest lower level, including in keys and ETags.
+	// Level 18 saves 3% to 11% over 10 but takes 3 to 17 times as long.
 	ZstdLevel int
 
 	// BrotliQuality is from 1 to 11. Quality 11 saves 6% to 11% over 6 but

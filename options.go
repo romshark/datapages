@@ -665,17 +665,19 @@ type SSECompressionConfig struct {
 	Disabled bool
 
 	// Codings lists the content codings a response may use, in the order the
-	// server prefers them. A response uses the first one its request accepts
-	// by name. A request that accepts none of them by name but accepts * gets
-	// gzip, when Codings lists it. * never selects zstd or brotli. Any other
-	// request gets an uncompressed response.
+	// server prefers them. A response uses the first one its request accepts by name.
+	// A request that accepts none of them by name but accepts * gets gzip,
+	// when Codings lists it. * never selects zstd or brotli.
+	// Any other request gets an uncompressed response.
 	//
 	// The default is zstd, brotli and gzip.
 	Codings []Coding
 
 	// ZstdLevel is from 1 to 22, and 0 selects [DefaultSSEZstdLevel]. Only 1, 3,
-	// 6 and 10 differ, and any other level compresses like the closest of them below it.
-	// At 10, BenchmarkReRender in runtime/sse retains about 35 MiB per stream.
+	// 6, 10 and 18 differ, and any other level compresses like the closest of them
+	// below it. At 10, BenchmarkReRender in runtime/sse retains about 35 MiB per stream.
+	// At 18 it retains about 14 MiB, but takes 8 times as long as at 10
+	// and sends 4 times the bytes.
 	ZstdLevel int
 
 	// ZstdWindow is how far back zstd finds repeated data, a power of 2 from
@@ -847,7 +849,7 @@ type ResponseCompressionConfig struct {
 	MinSize int
 
 	// ZstdLevel is from 1 to 22, and 0 selects [DefaultResponseZstdLevel]. Only
-	// 1, 3, 6 and 10 differ, and any other level compresses like the closest
+	// 1, 3, 6, 10 and 18 differ, and any other level compresses like the closest
 	// of them below it.
 	ZstdLevel int
 

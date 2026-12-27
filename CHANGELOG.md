@@ -8,6 +8,12 @@ Releases up to v0.10.0 have their notes on
 
 ## [Unreleased]
 
+### Changed
+
+#### Runtime and modules
+
+- Compress harder at zstd levels 18 to 22, which `github.com/klauspost/compress` v1.21.0 adds an encoder for. They compressed like level 10 before. This affects applications that set `ZstdLevel` to 18 or higher. Assets get 3% to 11% smaller and take 3 to 17 times as long to compress. SSE streams that re-render a 100 KB list take 8 times as long and send 4 times the bytes. Set `ZstdLevel: 10` to keep the previous behavior.
+
 ## [0.11.9] - 2026-12-09
 
 Fix `data-bind` on Web Components defined after Datastar starts.
